@@ -7,6 +7,50 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 > Versions prior to `0.2.0` were internal iterations before the project
 > was open-sourced; their changes are summarized under "Unreleased / 0.2.0".
 
+## [0.5.0] - 2026-12-05
+
+cc-switch-style provider presets for model endpoints. Adding an endpoint is
+now: pick a provider card, paste the key, choose a model from the fetched
+list — no protocol juggling, no probe-first gate on known endpoints.
+
+### Added
+
+- **Built-in provider presets (选择提供商).** The endpoint dialog now opens
+  on a searchable card grid (官方 / 国内提供商 sections plus a pinned
+  自定义 card) covering Anthropic, OpenAI, 智谱 GLM (both the Anthropic and
+  the Responses endpoints), Z.ai, DeepSeek, Kimi, 通义千问 (百炼), 火山方舟,
+  MiniMax and xAI Grok. Every base URL and model-list endpoint is taken from
+  the vendor's official docs and wire-verified (unauthenticated probe: 401/403
+  = path exists); presets live once in `infrastructure/agent/presets.rs` and
+  are served via the new `list_provider_presets` command. Picking a card
+  fills protocol, address and the recommended default model automatically.
+- **Fetch model list (获取模型列表).** New `list_profile_models` command
+  GETs the provider's model catalogue — OpenAI-style `data[].id`,
+  Anthropic `data[].id` and the Zhipu Responses `models[].slug` shape are all
+  parsed; the auth header follows the target endpoint family (`x-api-key` +
+  `anthropic-version` for Anthropic paths, `Authorization: Bearer` for
+  OpenAI paths — presets whose list URL crosses families, like Kimi and
+  Volcengine Ark, carry both); preset endpoints hit their exact list URL
+  while custom addresses try protocol-convention candidates (`/v1/models`,
+  `/models`, version-segment aware) in order. The model field becomes a
+  searchable combobox: fetch once, pick from the list, or keep typing
+  free-form — both feed the same form field. The 刷新 button bypasses the
+  per-endpoint cache so newly published models show up.
+- **Preset endpoints skip the probe gate.** Saving an endpoint whose
+  (protocol, address) matches a built-in preset is auto-marked verified —
+  these are officially documented endpoints, not unknown gateways. Only
+  custom Responses addresses still require 「测试并确认协议」 before saving
+  (same rule on both sides of the IPC boundary).
+
+### Fixed
+
+- **Protocol-probe failures now say what actually happened.** The generic
+  「请检查地址、网络或稍后重试」 message swallowed the underlying error;
+  `Other` outcomes now surface the original detail — the HTTP status and a
+  body excerpt the endpoint actually returned (key redacted to `***`,
+  capped at 512 chars), which is what made the Zhipu 200-with-error-body
+  case undiagnosable before.
+
 ## [0.4.3] - 2026-10-31
 
 Hotfix for the 0.4.2 semantic-search rollout: the prepare action could
