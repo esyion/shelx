@@ -264,6 +264,8 @@ pub fn run() {
             commands::agent_config::lookup_agent_model,
             commands::agent_config::delete_agent_profile,
             commands::agent_config::test_agent_profile,
+            commands::agent_config::list_provider_presets,
+            commands::agent_config::list_profile_models,
             commands::agent_config::resolve_agent_targets,
             commands::agent_config::list_agent_memories,
             commands::agent_config::upsert_agent_memory,

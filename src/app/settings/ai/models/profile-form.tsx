@@ -1,20 +1,19 @@
 /**
- * 「新增/编辑接入点」弹窗的表单(标题、字段区与页脚动作都在这里)。
- *
- * 表单用 zod + React Hook Form(schema 与草稿映射在 `profile-draft.ts`):
- * 字段级错误就地显示,提交时聚焦第一个错误控件。字段一律竖排
- * (label 在上、输入在下,shadcn Field 默认 vertical 朝向),说明跟在输入框下。
- * 「协议确认」不是可手拨的开关 —— 它只是「测试并确认协议」跑完后的结果状态
- * (AGENTS.md §4.1.1:不放假开关);密钥只写不回显。
+ * 「新增/编辑接入点」弹窗(cc-switch 式两步):第 1 步选提供商(内置预设
+ * + 自定义),第 2 步填名称、模型(下拉/手输)、密钥与 token 覆盖。
+ * 选预设时协议与地址自动带出且视为官方已知地址(免「测试并确认协议」);
+ * 只有自定义 Responses 地址仍要先探测。密钥只写不回显。
  */
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm } from "react-hook-form";
-import type { ProtocolKind, TestProfileRequestDto, UpsertProfileRequestDto } from "@/types";
+import { useForm } from "react-hook-form";
+import type {
+  TestProfileRequestDto,
+  UpsertProfileRequestDto,
+} from "@/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DialogDescription,
@@ -22,32 +21,27 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Switch } from "@/components/ui/switch";
-import { PROTOCOL_DISPLAY } from "@/lib/agent-events";
 import { useAgentStore } from "@/stores/agent";
 import {
+  applyPresetToDraft,
   buildProfileSchema,
+  CUSTOM_PROVIDER_ID,
+  draftToModelsRequest,
   draftToRequest,
   draftToTestRequest,
   formatTokens,
+  matchPreset,
   type ProfileFormValues,
 } from "./profile-draft";
+import { ProfileFields } from "./profile-fields";
+import { ProviderPicker } from "./provider-picker";
 
 /** 数据层公开类型与映射(列表启停也用),保持模块单一出口。 */
 export {
   blankDraft,
   draftFromProfile,
   draftToRequest,
+  matchPreset,
   type ProfileFormValues,
 } from "./profile-draft";
 
@@ -73,14 +67,7 @@ export type ProfileFormProps = {
   onClose: () => void;
 };
 
-/**
- * 渲染「新增/编辑接入点」弹窗的全部内容(标题、字段区与页脚动作)。
- *
- * 校验即时可见:改动过的字段就地亮错,保存按钮在整表合法前禁用并说明原因
- * (禁用原因与行内错误同出一份 schema,不会两套规则各说各话);
- * 提交时聚焦第一个错误控件。探测不跑整表校验 —— 它只要求模型名与密钥,
- * 其余字段交后端拦,两个动作的前置条件互不牵连。
- */
+/** 渲染「新增/编辑接入点」弹窗的两步内容。 */
 export function ProfileForm({
   initialValues,
   busy,
@@ -88,21 +75,58 @@ export function ProfileForm({
   actions,
   onClose,
 }: ProfileFormProps) {
-  /** 协议候选与 token 区间都来自后端枚举(AGENTS.md §5)。 */
-  const protocols = useAgentStore((state) => state.enums.protocols);
-  const limits = useAgentStore((state) => state.enums.profileLimits);
+  /** 协议候选、token 区间、预设表与目录/列表缓存都来自 store(AGENTS.md §5)。 */
+  const enums = useAgentStore((state) => state.enums);
+  const presets = useAgentStore((state) => state.providerPresets);
   const lookupModelWindow = useAgentStore((state) => state.lookupModelWindow);
   const modelWindows = useAgentStore((state) => state.modelWindows);
+  const profileModels = useAgentStore((state) => state.profileModels);
+  const fetchingModels = useAgentStore((state) => state.fetchingModels);
+  const fetchProfileModels = useAgentStore((state) => state.fetchProfileModels);
+  const { protocols, profileLimits: limits } = enums;
 
-  const schema = useMemo(() => buildProfileSchema(limits), [limits]);
+  /** 编辑态(已有 presetId)直接进表单;新增从「选择提供商」开始。 */
+  const [step, setStep] = useState<"pick" | "form">(
+    initialValues.presetId ? "form" : "pick",
+  );
+  /** 模型列表拉取失败原因(只活在弹窗里,重试即清)。 */
+  const [modelsError, setModelsError] = useState<string | null>(null);
+
+  const schema = useMemo(
+    () => buildProfileSchema(limits, presets),
+    [limits, presets],
+  );
   const form = useForm<ProfileFormValues>({
     resolver: zodResolver(schema),
     defaultValues: initialValues,
   });
-  const { control, formState, getValues, handleSubmit, setFocus, setValue } =
-    form;
+  const { formState, getValues, handleSubmit, reset, setFocus, setValue } = form;
   /** 订阅全表:模型名驱动目录提示,当前值驱动「为什么不能保存」。 */
   const values = form.watch();
+
+  /** 选提供商:预设带出协议/地址/默认模型,自定义直接进步填。 */
+  function pick(presetId: string): void {
+    setModelsError(null);
+    const current = getValues();
+    if (presetId === CUSTOM_PROVIDER_ID) {
+      // 预设带出的「已确认」不能跟着进自定义:自建 Responses 地址仍须先探测。
+      reset({
+        ...current,
+        presetId: CUSTOM_PROVIDER_ID,
+        responsesVerified: false,
+      });
+      setStep("form");
+      return;
+    }
+    const preset = presets.find((item) => item.id === presetId);
+    if (!preset) return;
+    // 名称还是上一个预设带出的(或为空)时才跟随换名;手改过的不动。
+    const previous = presets.find((item) => item.id === current.presetId);
+    const labelFromPreset =
+      !current.label.trim() || current.label === previous?.label;
+    reset(applyPresetToDraft(labelFromPreset ? { ...current, label: "" } : current, preset));
+    setStep("form");
+  }
 
   /** 契约区间没到位(进页首帧)前不开放动作,避免拿 0 当档位。 */
   const limitsReady = limits.contextWindow.max > 0;
@@ -117,9 +141,18 @@ export function ProfileForm({
     ? issues[0]?.message
     : "模型配置还在加载,稍候再试";
 
-  const verified = values.responsesVerified;
-  const customEndpoint =
-    values.protocol === "openai_responses" && values.baseUrl.trim().length > 0;
+  const preset = presets.find((item) => item.id === values.presetId);
+  const isCustom = values.presetId === CUSTOM_PROVIDER_ID;
+  /** 预设地址 = 官方已知端点(免探测);自定义地址才需要「已确认」。 */
+  const verified =
+    values.responsesVerified ||
+    matchPreset(presets, values.protocol, values.baseUrl) !== undefined;
+  const needsProbe =
+    isCustom &&
+    values.protocol === "openai_responses" &&
+    values.baseUrl.trim().length > 0 &&
+    !verified;
+
   const modelKey = values.model.trim().toLowerCase();
   /** `undefined` = 还没查过;`known === false` = 目录没有这条模型;否则是目录里的事实。 */
   const catalog = modelKey ? modelWindows[modelKey] : undefined;
@@ -130,14 +163,19 @@ export function ProfileForm({
         ? `目录里是 ${formatTokens(catalog.contextWindow)} tokens,留空就用这个数。`
         : "模型目录没有这条记录,窗口需要你填。";
 
+  /** 模型名变化就去目录查窗口(同名只查一次;缓存见 store)。 */
+  useEffect(() => {
+    if (modelKey) void lookupModelWindow(modelKey);
+  }, [modelKey, lookupModelWindow]);
+
   /** 校验并保存;成功关闭弹窗,失败把后端原因留在弹窗里(storeError)。 */
   const submit = handleSubmit(async (formValues) => {
-    const saved = await actions.save(draftToRequest(formValues));
+    const saved = await actions.save(draftToRequest(formValues, presets));
     if (saved) onClose();
   });
 
   /**
-   * 直接对表单当前值探测(不落库);支持则「协议确认」翻亮,保存解锁。
+   * 直接对表单当前值探测(不落库);支持则翻亮「协议确认」,保存解锁。
    * 探测只要求模型名(密钥编辑态可回落已存的),不跑整表校验。
    */
   async function probe(): Promise<void> {
@@ -152,15 +190,49 @@ export function ProfileForm({
     }
   }
 
-  /** 探测的前置:模型名必填;新建态还没有已存密钥可回落,必须先填。 */
-  const probeBlockReason = !limitsReady
-    ? "模型配置还在加载,稍候再试"
-    : !values.model.trim()
-      ? "先填模型名才能测试"
-      : initialValues.id === null && !values.apiKey.trim()
-        ? "新建接入点要先填 API 密钥才能测试"
-        : null;
+  /** 拉模型列表:密钥与端点来自表单当前值;失败原文留在字段下。
+   * 已拉过的这次是「刷新」(force),没拉过的是首次获取(吃缓存去重)。 */
+  async function fetchModels(): Promise<void> {
+    setModelsError(null);
+    const refreshed = models !== null;
+    try {
+      await fetchProfileModels(draftToModelsRequest(getValues()), refreshed);
+    } catch (error) {
+      setModelsError(error instanceof Error ? error.message : String(error));
+    }
+  }
 
+  const modelsKey = `${values.protocol}|${values.baseUrl.trim()}`;
+  const models = profileModels[modelsKey] ?? null;
+  /** 拉列表的前置:新建态要先填密钥(编辑态可回落已存)。 */
+  const fetchBlockReason = !limitsReady
+    ? "模型配置还在加载,稍候再试"
+    : initialValues.id === null && !values.apiKey.trim()
+      ? "先填 API 密钥才能获取列表"
+      : null;
+
+  if (step === "pick") {
+    return (
+      <div className="flex flex-col gap-4">
+        <DialogHeader>
+          <DialogTitle>选择提供商</DialogTitle>
+          <DialogDescription>
+            内置端点来自各家官方文档;选「自定义」手填协议与地址。
+          </DialogDescription>
+        </DialogHeader>
+        <ProviderPicker
+          presets={presets}
+          selectedPresetId={values.presetId}
+          onPick={pick}
+        />
+        <DialogFooter>
+          <Button type="button" size="sm" variant="ghost" onClick={onClose}>
+            取消
+          </Button>
+        </DialogFooter>
+      </div>
+    );
+  }
   return (
     <form
       onSubmit={(event) => void submit(event)}
@@ -168,218 +240,77 @@ export function ProfileForm({
       className="flex flex-col gap-4"
     >
       <DialogHeader>
-        <DialogTitle>
-          {initialValues.id ? "编辑接入点" : "新增接入点"}
-        </DialogTitle>
+        <DialogTitle>{initialValues.id ? "编辑接入点" : "新增接入点"}</DialogTitle>
         <DialogDescription>
-          对话用哪一档模型由这里决定;对话中可在会话标题栏随时切换。
+          选好提供商后只需要填密钥和模型;对话中可在会话标题栏随时切换。
         </DialogDescription>
       </DialogHeader>
-      <FieldGroup className="gap-4">
-        <Controller
-          name="label"
-          control={control}
-          render={({ field, fieldState }) => (
-            <Field>
-              <FieldLabel htmlFor="profile-label">名称</FieldLabel>
-              <Input
-                {...field}
-                id="profile-label"
-                aria-invalid={Boolean(issueMessage("label"))}
-                placeholder="例如「公司网关」"
-                autoComplete="off"
-              />
-              {(fieldState.isDirty || formState.isSubmitted) && (
-                <FieldError>{issueMessage("label")}</FieldError>
-              )}
-            </Field>
-          )}
-        />
-        <Controller
-          name="protocol"
-          control={control}
-          render={({ field }) => (
-            <Field>
-              <FieldLabel htmlFor="profile-protocol">协议</FieldLabel>
-              <NativeSelect
-                id="profile-protocol"
-                value={field.value}
-                onChange={(event) =>
-                  field.onChange(event.target.value as ProtocolKind)
-                }
-                onBlur={field.onBlur}
-                name={field.name}
-              >
-                {protocols.map((protocol) => (
-                  <NativeSelectOption key={protocol} value={protocol}>
-                    {PROTOCOL_DISPLAY[protocol].label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-              <FieldDescription>
-                只支持这两种新协议,旧协议没有选项。
-              </FieldDescription>
-            </Field>
-          )}
-        />
-        <Controller
-          name="model"
-          control={control}
-          render={({ field, fieldState }) => (
-            <Field>
-              <FieldLabel htmlFor="profile-model">模型名</FieldLabel>
-              <Input
-                {...field}
-                id="profile-model"
-                aria-invalid={Boolean(issueMessage("model"))}
-                placeholder="例如 gpt-5.6"
-                autoComplete="off"
-                onBlur={() => {
-                  field.onBlur();
-                  void lookupModelWindow(field.value);
-                }}
-              />
-              <FieldDescription>
-                离开输入框时去模型目录查这一档的窗口。
-              </FieldDescription>
-              {(fieldState.isDirty || formState.isSubmitted) && (
-                <FieldError>{issueMessage("model")}</FieldError>
-              )}
-            </Field>
-          )}
-        />
-        <Controller
-          name="contextWindow"
-          control={control}
-          render={({ field, fieldState }) => (
-            <Field>
-              <FieldLabel htmlFor="profile-window">上下文窗口</FieldLabel>
-              <Input
-                {...field}
-                id="profile-window"
-                inputMode="numeric"
-                aria-invalid={Boolean(issueMessage("contextWindow"))}
-                placeholder={
-                  catalog?.contextWindow
-                    ? formatTokens(catalog.contextWindow)
-                    : "例如 1,000,000"
-                }
-              />
-              <FieldDescription>{windowHint}</FieldDescription>
-              {(fieldState.isDirty || formState.isSubmitted) && (
-                <FieldError>{issueMessage("contextWindow")}</FieldError>
-              )}
-            </Field>
-          )}
-        />
-        <Controller
-          name="maxOutputTokens"
-          control={control}
-          render={({ field, fieldState }) => (
-            <Field>
-              <FieldLabel htmlFor="profile-output">单次回复上限</FieldLabel>
-              <Input
-                {...field}
-                id="profile-output"
-                inputMode="numeric"
-                aria-invalid={Boolean(issueMessage("maxOutputTokens"))}
-                placeholder={
-                  catalog?.maxOutputTokens
-                    ? formatTokens(catalog.maxOutputTokens)
-                    : "例如 8,192"
-                }
-              />
-              <FieldDescription>
-                模型一次回复最多写多少 tokens;留空用目录值。
-              </FieldDescription>
-              {(fieldState.isDirty || formState.isSubmitted) && (
-                <FieldError>{issueMessage("maxOutputTokens")}</FieldError>
-              )}
-            </Field>
-          )}
-        />
-        <Controller
-          name="apiKey"
-          control={control}
-          render={({ field }) => (
-            <Field>
-              <FieldLabel htmlFor="profile-key">API 密钥</FieldLabel>
-              <Input
-                {...field}
-                id="profile-key"
-                type="password"
-                placeholder={initialValues.id ? "留空表示不改动密钥" : "API 密钥"}
-                autoComplete="new-password"
-              />
-              <FieldDescription>
-                密钥只存系统安全存储,不会写进日志、备份或同步到别处。
-              </FieldDescription>
-            </Field>
-          )}
-        />
-        <Controller
-          name="baseUrl"
-          control={control}
-          render={({ field }) => (
-            <Field>
-              <FieldLabel htmlFor="profile-base-url">自建接入点地址</FieldLabel>
-              <Input
-                {...field}
-                id="profile-base-url"
-                aria-invalid={Boolean(issueMessage("baseUrl"))}
-                placeholder="留空用官方地址"
-                autoComplete="off"
-              />
-              <FieldDescription>以 /v1 结尾,留空用官方地址。</FieldDescription>
-              {customEndpoint && (
-                <FieldDescription className="flex items-center gap-2">
-                  <Badge variant={verified ? "secondary" : "outline"}>
-                    {verified ? "已通过测试" : "未确认"}
-                  </Badge>
-                  {verified ? "自建端点已确认支持 Responses,可以保存。" : null}
-                </FieldDescription>
-              )}
-              {customEndpoint && !verified && (
-                <FieldError>{issueMessage("baseUrl")}</FieldError>
-              )}
-            </Field>
-          )}
-        />
-        <Controller
-          name="enabled"
-          control={control}
-          render={({ field }) => (
-            <Field orientation="horizontal">
-              <FieldContent>
-                <FieldLabel htmlFor="profile-enabled">启用该接入点</FieldLabel>
-                <FieldDescription>停用后对话里选不到这个接入点。</FieldDescription>
-              </FieldContent>
-              <Switch
-                id="profile-enabled"
-                name={field.name}
-                checked={field.value}
-                onCheckedChange={field.onChange}
-              />
-            </Field>
-          )}
-        />
-      </FieldGroup>
+
+      {/* 预设条(cc-switch 同款):图标 + 名称 + 端点 + 「更换」 */}
+      <div className="flex items-center gap-3 rounded-lg border bg-muted/40 px-3 py-2.5">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background text-sm font-semibold">
+          {preset ? preset.label.slice(0, 1) : "自"}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-medium">
+            {preset ? preset.label : "自定义配置"}
+          </div>
+          <div className="truncate text-xs text-muted-foreground">
+            {preset
+              ? (preset.baseUrl ?? "官方地址")
+              : values.baseUrl.trim() || "手填协议与接入点地址"}
+          </div>
+        </div>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setStep("pick")}>
+          更换
+        </Button>
+      </div>
+
+      <ProfileFields
+        form={form}
+        issueMessage={issueMessage}
+        submitted={formState.isSubmitted}
+        isCustom={isCustom}
+        presetBaseUrl={preset?.baseUrl ?? null}
+        presetWebsite={preset?.website ?? null}
+        protocols={protocols}
+        needsProbe={needsProbe}
+        verified={verified}
+        catalog={
+          catalog && catalog.known
+            ? {
+                contextWindow: catalog.contextWindow ?? null,
+                maxOutputTokens: catalog.maxOutputTokens ?? null,
+              }
+            : null
+        }
+        windowHint={windowHint}
+        models={models}
+        modelsError={modelsError}
+        fetchingModels={fetchingModels}
+        fetchBlockReason={fetchBlockReason}
+        onFetchModels={() => void fetchModels()}
+        apiKeyPlaceholder={initialValues.id ? "留空表示不改动密钥" : "API 密钥"}
+      />
+
       {storeError && (
         <Alert variant="destructive">
           <AlertDescription>{storeError}</AlertDescription>
         </Alert>
       )}
+
       <DialogFooter>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => void probe()}
-          disabled={busy || probeBlockReason !== null}
-          title={probeBlockReason ?? undefined}
-        >
-          测试并确认协议
-        </Button>
+        {needsProbe && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void probe()}
+            disabled={busy}
+          >
+            测试并确认协议
+          </Button>
+        )}
         <Button type="button" size="sm" variant="ghost" onClick={onClose}>
           取消
         </Button>

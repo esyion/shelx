@@ -140,6 +140,17 @@ pub enum AgentError {
     Connections(#[from] crate::application::connections::ConnectionError),
 }
 
+/// 「表单当前值」动作的密钥解析失败(命令层翻译成各自的 IPC 错误码与文案)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileKeyFault {
+    /// 新建态没有填密钥(动作文案随调用方:「测试」「获取模型列表」)。
+    Missing,
+    /// 配置不存在,取不到已保存的密钥。
+    MissingProfile,
+    /// 已存配置从来没有保存过密钥。
+    NoStoredKey,
+}
+
 impl From<crate::application::workspaces::WorkspaceError> for AgentError {
     /// 工作区错误 → Agent 错误(存储错误透传,NotFound 归一为可定位文案)。
     fn from(value: crate::application::workspaces::WorkspaceError) -> Self {
@@ -197,6 +208,8 @@ pub struct AgentService {
     pub(crate) secrets: Arc<dyn SecretStore>,
     /// 联网搜索端口(工具执行与连通性测试共用)。
     pub(crate) search: Arc<dyn WebSearch>,
+    /// 内置提供商预设目录(「命中即协议已确认」规则的裁判)。
+    pub(crate) presets: Arc<dyn crate::application::agent::types::PresetCatalog>,
     /// 本机工作区服务(登记/列表/删除与最近使用;本机工具的边界来源)。
     pub(crate) workspaces: Arc<crate::application::workspaces::WorkspaceService>,
     /// 语义索引(离线 embedding + 向量检索;记忆注入与对话搜索共用)。
@@ -216,6 +229,7 @@ impl AgentService {
         settings: Arc<SettingsService>,
         secrets: Arc<dyn SecretStore>,
         search: Arc<dyn WebSearch>,
+        presets: Arc<dyn crate::application::agent::types::PresetCatalog>,
         workspaces: Arc<crate::application::workspaces::WorkspaceService>,
         local_exec: Arc<dyn crate::application::local_ports::LocalExec>,
         workspace_fs: Arc<dyn crate::application::local_ports::WorkspaceFs>,
@@ -247,6 +261,7 @@ impl AgentService {
             settings,
             secrets,
             search,
+            presets,
             workspaces,
             semantic,
         }
@@ -530,10 +545,19 @@ impl AgentService {
 
     /// 保存 profile;密钥单独写入凭据存储(AGENTS.md §7)。
     ///
+    /// 「命中内置预设端点 = 官方已知地址」的业务规则在这里执行:预设端点
+    /// 自动视为协议已确认,免除「先测试再保存」;真正的自定义 Responses
+    /// 地址仍由领域守卫拦下(`to_domain` 校验)。前端同名规则只是交互层
+    /// 预检,本处才是最终约束。
+    ///
     /// # Errors
     /// 领域校验失败、密钥写入失败或存储失败。
     pub fn save_profile(&self, draft: ProfileDraft) -> Result<ProfileRecord, AgentError> {
         let id = draft.id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let responses_verified = draft.responses_verified
+            || self
+                .presets
+                .matches(draft.protocol, draft.base_url.as_deref());
         let record = ProfileRecord {
             secret_ref: format!("llm:{id}:api_key"),
             id: id.clone(),
@@ -541,7 +565,7 @@ impl AgentService {
             protocol: draft.protocol,
             model: draft.model,
             base_url: draft.base_url,
-            responses_verified: draft.responses_verified,
+            responses_verified,
             enabled: draft.enabled,
             context_window: draft.context_window,
             max_output_tokens: draft.max_output_tokens,
@@ -557,6 +581,30 @@ impl AgentService {
         }
         self.store.upsert_profile(&record)?;
         Ok(record)
+    }
+
+    /// 解析一次「表单当前值」动作要用的密钥:优先本轮填写的,编辑态留空时
+    /// 回落已保存的;两者都没有则报错(探测与拉模型列表共用同一口径)。
+    ///
+    /// # Errors
+    /// 见 [`ProfileKeyFault`];命令层按各自的动作文案翻译成 IPC 错误。
+    pub fn resolve_profile_key(
+        &self,
+        id: Option<&str>,
+        provided_key: Option<&str>,
+    ) -> Result<String, ProfileKeyFault> {
+        if let Some(key) = provided_key
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            return Ok(key.to_owned());
+        }
+        let Some(id) = id else {
+            return Err(ProfileKeyFault::Missing);
+        };
+        let record = self.profile(id).ok_or(ProfileKeyFault::MissingProfile)?;
+        self.profile_key(&record)
+            .ok_or(ProfileKeyFault::NoStoredKey)
     }
 
     /// 删除 profile 及其密钥。

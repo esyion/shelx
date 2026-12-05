@@ -154,6 +154,8 @@ impl AppState {
             settings.clone(),
             agent_secrets,
             agent_search,
+            // 「命中内置预设 = 协议已确认」的裁判端口(实现在 infrastructure/agent/presets)。
+            Arc::new(crate::infrastructure::agent::BuiltinPresetCatalog),
             workspaces,
             local_exec,
             workspace_fs,

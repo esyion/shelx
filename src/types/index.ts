@@ -76,6 +76,9 @@ export type {
 } from "./migration";
 export type {
   AgentEnumsDto,
+  ListModelsRequestDto,
+  ProviderPresetDto,
+  RemoteModelDto,
   AgentEvent,
   AgentEventKind,
   AgentEventHandler,

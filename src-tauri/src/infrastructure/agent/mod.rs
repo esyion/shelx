@@ -8,6 +8,8 @@
 //! 历史由 shelx 自己的消息表承载,窗口与断点在 [`rig_bridge`] 装配。
 
 pub mod catalog;
+pub mod model_fetch;
+pub mod presets;
 #[cfg(test)]
 mod protocol_guard;
 pub mod provider;
@@ -15,6 +17,8 @@ pub mod rig_bridge;
 pub mod web_search;
 
 pub use catalog::lookup_window;
+pub use model_fetch::{ModelFetchError, ModelFetchKind, ModelListFetcher, RemoteModel};
+pub use presets::{match_preset, BuiltinPresetCatalog, ProviderPreset, PRESETS};
 pub use provider::{
     build_model, expected_path, probe_message, probe_protocol, ProbeOutcome, ProviderError,
 };

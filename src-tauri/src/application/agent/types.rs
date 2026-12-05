@@ -267,6 +267,16 @@ pub trait WebSearch: Send + Sync {
 #[error("{0}")]
 pub struct WebSearchFault(pub String);
 
+/// 内置提供商预设目录端口:回答「(协议, 地址) 是否命中官方已知端点」。
+///
+/// 「命中即视为协议已确认」是一条会落库的业务规则,归属应用层
+/// (save_profile);实现在 infrastructure/agent/presets 的内置表上。
+pub trait PresetCatalog: Send + Sync {
+    /// (协议, 地址) 是否命中内置预设端点(含官方空地址)。
+    fn matches(&self, protocol: crate::domain::agent::ProtocolKind, base_url: Option<&str>)
+        -> bool;
+}
+
 /// 本轮生效的本机工作区快照(运行期间不随工作区删除而失效)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceScope {

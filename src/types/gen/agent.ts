@@ -499,6 +499,24 @@ export interface DetachRequestDto {
   threadId: string;
 }
 /**
+ * 拉取远端模型列表请求:对表单当前值发起,不落库。
+ */
+export interface ListModelsRequestDto {
+  /**
+   * 本轮填写的密钥(优先);空则回落已存密钥,两者都没有时拒绝。永不回显、不入日志。
+   */
+  apiKey: string | null;
+  /**
+   * 自定义端点;空表示官方地址,命中预设时用预设的列表地址。
+   */
+  baseUrl: string | null;
+  /**
+   * 已存配置的 ID;编辑态密钥留空时用它在后端取已保存的密钥,新建为空。
+   */
+  id: string | null;
+  protocol: ProtocolKind;
+}
+/**
  * 查模型目录里的窗口事实(接入点表单自动带出用)。
  */
 export interface LookupModelRequestDto {
@@ -634,6 +652,49 @@ export interface ProfileDto {
    * 窗口来源:目录里那条模型的可读名;`None` = 目录没有这个模型。
    */
   windowSource: string | null;
+}
+/**
+ * 内置提供商预设(界面「选择提供商」列表;端点事实来自各家官方文档)。
+ */
+export interface ProviderPresetDto {
+  /**
+   * 接入点地址;`None` = 官方默认。
+   */
+  baseUrl: string | null;
+  /**
+   * 推荐的默认模型;`None` = 由用户从列表里挑。
+   */
+  defaultModel: string | null;
+  /**
+   * 稳定标识(前端选中态;不落库)。
+   */
+  id: string;
+  /**
+   * 中文显示名。
+   */
+  label: string;
+  /**
+   * 获取模型列表的完整端点。
+   */
+  modelsUrl: string;
+  protocol: ProtocolKind;
+  /**
+   * 获取 API 密钥的官方页面。
+   */
+  website: string;
+}
+/**
+ * 远端模型列表里的一条。
+ */
+export interface RemoteModelDto {
+  /**
+   * 模型 ID(接入点里要填的名字)。
+   */
+  id: string;
+  /**
+   * 归属方(没有为 null)。
+   */
+  ownedBy: string | null;
 }
 /**
  * 作用域解析请求。

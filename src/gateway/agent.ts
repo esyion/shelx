@@ -16,8 +16,11 @@ import type {
   ApprovalDto,
   ApprovalMode,
   AuditDto,
+  ListModelsRequestDto,
   ModelWindowDto,
   ProbeDto,
+  ProviderPresetDto,
+  RemoteModelDto,
   SaveWebSearchKeyRequestDto,
   SearchConversationsRequestDto,
   SendAcceptedDto,
@@ -236,6 +239,18 @@ export function testAgentProfile(
 /** 界面候选枚举(协议、批准决策、记忆作用域),取值全部来自后端。 */
 export function listAgentEnums(): Promise<AgentEnumsDto> {
   return invokeUnwrapped("list_agent_enums");
+}
+
+/** 内置提供商预设列表(端点事实来自各家官方文档;不落库)。 */
+export function listProviderPresets(): Promise<ProviderPresetDto[]> {
+  return invokeUnwrapped("list_provider_presets");
+}
+
+/** 拉取远端模型列表(对表单当前值发起,不落库;命中预设时用预设列表地址)。 */
+export function listProfileModels(
+  request: ListModelsRequestDto,
+): Promise<RemoteModelDto[]> {
+  return invokeUnwrapped("list_profile_models", { request });
 }
 
 /** 解析目标作用域(界面显示"这次打到哪些机器")。 */

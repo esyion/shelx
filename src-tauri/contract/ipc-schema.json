@@ -767,6 +767,47 @@
           ],
           "type": "object"
         },
+        "ListModelsRequestDto": {
+          "additionalProperties": false,
+          "description": "拉取远端模型列表请求:对表单当前值发起,不落库。",
+          "properties": {
+            "apiKey": {
+              "default": null,
+              "description": "本轮填写的密钥(优先);空则回落已存密钥,两者都没有时拒绝。永不回显、不入日志。",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "baseUrl": {
+              "default": null,
+              "description": "自定义端点;空表示官方地址,命中预设时用预设的列表地址。",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "default": null,
+              "description": "已存配置的 ID;编辑态密钥留空时用它在后端取已保存的密钥,新建为空。",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "protocol": {
+              "$ref": "#/$defs/ProtocolKind",
+              "description": "协议(决定鉴权头与候选地址)。"
+            }
+          },
+          "required": [
+            "id",
+            "protocol",
+            "baseUrl",
+            "apiKey"
+          ],
+          "type": "object"
+        },
         "LookupModelRequestDto": {
           "additionalProperties": false,
           "description": "查模型目录里的窗口事实(接入点表单自动带出用)。",
@@ -1075,6 +1116,76 @@
               "type": "string"
             }
           ]
+        },
+        "ProviderPresetDto": {
+          "description": "内置提供商预设(界面「选择提供商」列表;端点事实来自各家官方文档)。",
+          "properties": {
+            "baseUrl": {
+              "description": "接入点地址;`None` = 官方默认。",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "defaultModel": {
+              "description": "推荐的默认模型;`None` = 由用户从列表里挑。",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "稳定标识(前端选中态;不落库)。",
+              "type": "string"
+            },
+            "label": {
+              "description": "中文显示名。",
+              "type": "string"
+            },
+            "modelsUrl": {
+              "description": "获取模型列表的完整端点。",
+              "type": "string"
+            },
+            "protocol": {
+              "$ref": "#/$defs/ProtocolKind",
+              "description": "协议。"
+            },
+            "website": {
+              "description": "获取 API 密钥的官方页面。",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "protocol",
+            "baseUrl",
+            "modelsUrl",
+            "website",
+            "defaultModel"
+          ],
+          "type": "object"
+        },
+        "RemoteModelDto": {
+          "description": "远端模型列表里的一条。",
+          "properties": {
+            "id": {
+              "description": "模型 ID(接入点里要填的名字)。",
+              "type": "string"
+            },
+            "ownedBy": {
+              "description": "归属方(没有为 null)。",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "ownedBy"
+          ],
+          "type": "object"
         },
         "ResolveTargetsRequestDto": {
           "additionalProperties": false,
@@ -2073,6 +2184,9 @@
         "DetachRequestDto": {
           "$ref": "#/$defs/DetachRequestDto"
         },
+        "ListModelsRequestDto": {
+          "$ref": "#/$defs/ListModelsRequestDto"
+        },
         "LookupModelRequestDto": {
           "$ref": "#/$defs/LookupModelRequestDto"
         },
@@ -2099,6 +2213,12 @@
         },
         "ProtocolKind": {
           "$ref": "#/$defs/ProtocolKind"
+        },
+        "ProviderPresetDto": {
+          "$ref": "#/$defs/ProviderPresetDto"
+        },
+        "RemoteModelDto": {
+          "$ref": "#/$defs/RemoteModelDto"
         },
         "ResolveTargetsRequestDto": {
           "$ref": "#/$defs/ResolveTargetsRequestDto"
@@ -2214,6 +2334,9 @@
         "TestProfileRequestDto",
         "LookupModelRequestDto",
         "ModelWindowDto",
+        "ProviderPresetDto",
+        "ListModelsRequestDto",
+        "RemoteModelDto",
         "WebSearchStatusDto",
         "SaveWebSearchKeyRequestDto",
         "TestWebSearchRequestDto",

@@ -258,6 +258,10 @@ export const testAgentProfile = agentApi.testAgentProfile;
 export const resolveAgentTargets = agentApi.resolveAgentTargets;
 /** 记忆作用域候选(取值来自后端枚举)。 */
 export const listAgentEnums = agentApi.listAgentEnums;
+/** 内置提供商预设列表(端点事实来自官方文档;不落库)。 */
+export const listProviderPresets = agentApi.listProviderPresets;
+/** 拉取远端模型列表(对表单当前值发起,不落库)。 */
+export const listProfileModels = agentApi.listProfileModels;
 /** 共享记忆列表。 */
 export const listAgentMemories = agentApi.listAgentMemories;
 /** 保存共享记忆。 */

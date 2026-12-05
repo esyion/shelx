@@ -673,6 +673,78 @@ pub struct LookupModelRequestDto {
     pub model: String,
 }
 
+/// 内置提供商预设(界面「选择提供商」列表;端点事实来自各家官方文档)。
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderPresetDto {
+    /// 稳定标识(前端选中态;不落库)。
+    pub id: String,
+    /// 中文显示名。
+    pub label: String,
+    /// 协议。
+    pub protocol: ProtocolKind,
+    /// 接入点地址;`None` = 官方默认。
+    pub base_url: Option<String>,
+    /// 获取模型列表的完整端点。
+    pub models_url: String,
+    /// 获取 API 密钥的官方页面。
+    pub website: String,
+    /// 推荐的默认模型;`None` = 由用户从列表里挑。
+    pub default_model: Option<String>,
+}
+
+impl From<&crate::infrastructure::agent::ProviderPreset> for ProviderPresetDto {
+    /// 预设表条目 → DTO。
+    fn from(preset: &crate::infrastructure::agent::ProviderPreset) -> Self {
+        Self {
+            id: preset.id.to_owned(),
+            label: preset.label.to_owned(),
+            protocol: preset.protocol,
+            base_url: preset.base_url.map(str::to_owned),
+            models_url: preset.models_url.to_owned(),
+            website: preset.website.to_owned(),
+            default_model: preset.default_model.map(str::to_owned),
+        }
+    }
+}
+
+/// 拉取远端模型列表请求:对表单当前值发起,不落库。
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ListModelsRequestDto {
+    /// 已存配置的 ID;编辑态密钥留空时用它在后端取已保存的密钥,新建为空。
+    #[serde(default)]
+    pub id: Option<String>,
+    /// 协议(决定鉴权头与候选地址)。
+    pub protocol: ProtocolKind,
+    /// 自定义端点;空表示官方地址,命中预设时用预设的列表地址。
+    #[serde(default)]
+    pub base_url: Option<String>,
+    /// 本轮填写的密钥(优先);空则回落已存密钥,两者都没有时拒绝。永不回显、不入日志。
+    #[serde(default)]
+    pub api_key: Option<String>,
+}
+
+/// 远端模型列表里的一条。
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteModelDto {
+    /// 模型 ID(接入点里要填的名字)。
+    pub id: String,
+    /// 归属方(没有为 null)。
+    pub owned_by: Option<String>,
+}
+
+impl From<crate::infrastructure::agent::RemoteModel> for RemoteModelDto {
+    /// 基础设施模型 → DTO。
+    fn from(model: crate::infrastructure::agent::RemoteModel) -> Self {
+        Self {
+            id: model.id,
+            owned_by: model.owned_by,
+        }
+    }
+}
+
 /// 模型目录返回的事实;字段为空表示目录没有这条记录,界面如实留空。
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

@@ -4,10 +4,11 @@ use tauri::State;
 
 use crate::domain::agent::{ApprovalDecision, MemoryScope, ProtocolKind};
 use crate::dto::agent::{
-    AgentEnumsDto, AgentIdRequestDto, LookupModelRequestDto, MemoryDto, ModelWindowDto, ProbeDto,
-    ProfileDto, ProfileLimitsDto, ResolveTargetsRequestDto, SaveWebSearchKeyRequestDto, TargetDto,
-    TestProfileRequestDto, TestWebSearchRequestDto, UpsertMemoryRequestDto,
-    UpsertProfileRequestDto, WebSearchProbeDto, WebSearchStatusDto,
+    AgentEnumsDto, AgentIdRequestDto, ListModelsRequestDto, LookupModelRequestDto, MemoryDto,
+    ModelWindowDto, ProbeDto, ProfileDto, ProfileLimitsDto, ProviderPresetDto, RemoteModelDto,
+    ResolveTargetsRequestDto, SaveWebSearchKeyRequestDto, TargetDto, TestProfileRequestDto,
+    TestWebSearchRequestDto, UpsertMemoryRequestDto, UpsertProfileRequestDto, WebSearchProbeDto,
+    WebSearchStatusDto,
 };
 use crate::dto::common::IpcResult;
 use crate::shared::error::{IpcError, IpcErrorCode};
@@ -73,6 +74,7 @@ pub fn upsert_agent_profile(
         ));
     }
     let model_for_catalog = request.model.clone();
+    // 「命中预设 = 协议已确认」的规则在应用层 save_profile 执行(AGENTS.md §4.2)。
     let saved = state
         .agent
         .save_profile(crate::application::agent::types::ProfileDraft {
@@ -104,7 +106,7 @@ pub fn delete_agent_profile(state: State<AppState>, request: AgentIdRequestDto) 
 ///
 /// 不落库:探测是未验证端点变已验证的唯一途径,先落库会被领域守卫
 /// (自定义 + Responses + 未验证 = 拒绝保存)挡住,请求永远发不出去。
-/// 密钥优先用本轮填写的;编辑态密钥留空时回落已保存的密钥;都不给则拒绝。
+/// 密钥解析(本轮填写优先、编辑态回落已存)走应用层 `resolve_profile_key`。
 #[tauri::command]
 pub async fn test_agent_profile(
     state: State<'_, AppState>,
@@ -123,34 +125,12 @@ pub async fn test_agent_profile(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
-    let api_key = match request
-        .api_key
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
+    let api_key = match state
+        .agent
+        .resolve_profile_key(request.id.as_deref(), request.api_key.as_deref())
     {
-        Some(key) => key.to_owned(),
-        None => {
-            let Some(id) = request.id.as_deref() else {
-                return Ok(IpcResult::err(IpcError::new(
-                    IpcErrorCode::AgentKeyMissing,
-                    "先填 API 密钥再测试",
-                )));
-            };
-            let Some(record) = state.agent.profile(id) else {
-                return Ok(IpcResult::err(IpcError::new(
-                    IpcErrorCode::NotFound,
-                    "模型配置不存在,取不到已保存的密钥",
-                )));
-            };
-            let Some(key) = state.agent.profile_key(&record) else {
-                return Ok(IpcResult::err(IpcError::new(
-                    IpcErrorCode::AgentKeyMissing,
-                    "该接入点还没有保存 API 密钥",
-                )));
-            };
-            key
-        }
+        Ok(key) => key,
+        Err(fault) => return Ok(IpcResult::err(profile_key_ipc_error(fault, "测试"))),
     };
     let outcome = crate::infrastructure::agent::probe_protocol(
         request.protocol,
@@ -169,9 +149,78 @@ pub async fn test_agent_profile(
     };
     Ok(IpcResult::ok(ProbeDto {
         supported: outcome.is_supported(),
-        message: crate::infrastructure::agent::probe_message(outcome).to_owned(),
+        message: crate::infrastructure::agent::probe_message(outcome),
         usage: None,
     }))
+}
+
+/// 密钥解析失败 → IPC 错误(动作文案随调用方:「测试」「获取模型列表」)。
+fn profile_key_ipc_error(
+    fault: crate::application::agent::ProfileKeyFault,
+    action: &str,
+) -> IpcError {
+    use crate::application::agent::ProfileKeyFault;
+    match fault {
+        ProfileKeyFault::Missing => IpcError::new(
+            IpcErrorCode::AgentKeyMissing,
+            format!("先填 API 密钥才能{action}"),
+        ),
+        ProfileKeyFault::MissingProfile => {
+            IpcError::new(IpcErrorCode::NotFound, "模型配置不存在,取不到已保存的密钥")
+        }
+        ProfileKeyFault::NoStoredKey => {
+            IpcError::new(IpcErrorCode::AgentKeyMissing, "该接入点还没有保存 API 密钥")
+        }
+    }
+}
+
+/// 内置提供商预设列表(界面「选择提供商」用;端点事实来自各家官方文档)。
+#[tauri::command]
+pub fn list_provider_presets() -> IpcResult<Vec<ProviderPresetDto>> {
+    IpcResult::ok(
+        crate::infrastructure::agent::PRESETS
+            .iter()
+            .map(Into::into)
+            .collect(),
+    )
+}
+
+/// 拉取远端模型列表(接入点表单「获取模型列表」;对表单当前值发起,不落库)。
+///
+/// 命中预设端点时用预设的列表地址;自定义地址按协议生成候选依次尝试。
+/// 密钥优先用本轮填写的,编辑态留空回落已保存的密钥(与协议探测同一口径)。
+#[tauri::command]
+pub async fn list_profile_models(
+    state: State<'_, AppState>,
+    request: ListModelsRequestDto,
+) -> Result<IpcResult<Vec<RemoteModelDto>>, String> {
+    let api_key = match state
+        .agent
+        .resolve_profile_key(request.id.as_deref(), request.api_key.as_deref())
+    {
+        Ok(key) => key,
+        Err(fault) => return Ok(IpcResult::err(profile_key_ipc_error(fault, "获取模型列表"))),
+    };
+    let fetcher = crate::infrastructure::agent::ModelListFetcher::shared();
+    match fetcher
+        .fetch(request.protocol, request.base_url.as_deref(), &api_key)
+        .await
+    {
+        Ok(models) => Ok(IpcResult::ok(models.into_iter().map(Into::into).collect())),
+        // 失败按分类映射稳定错误码:密钥被拒 ≠ 网络不可达(AGENTS.md §5)。
+        Err(err) => Ok(IpcResult::err(IpcError::new(
+            match err.kind {
+                crate::infrastructure::agent::ModelFetchKind::AuthRejected => {
+                    IpcErrorCode::AuthFailed
+                }
+                crate::infrastructure::agent::ModelFetchKind::Timeout => IpcErrorCode::NetTimeout,
+                crate::infrastructure::agent::ModelFetchKind::Network => {
+                    IpcErrorCode::NetUnreachable
+                }
+            },
+            err.message,
+        ))),
+    }
 }
 
 /// 解析目标作用域 → 主机清单(界面显示"这次打到哪些机器")。

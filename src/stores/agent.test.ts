@@ -30,6 +30,8 @@ const api = vi.hoisted(() => ({
   lookupAgentModel: vi.fn(),
   deleteAgentProfile: vi.fn(),
   testAgentProfile: vi.fn(),
+  listProviderPresets: vi.fn(),
+  listProfileModels: vi.fn(),
   resolveAgentTargets: vi.fn(),
   upsertAgentMemory: vi.fn(),
   deleteAgentMemory: vi.fn(),
@@ -87,6 +89,9 @@ beforeEach(() => {
     snapshots: {},
     streams: {},
     modelWindows: {},
+    providerPresets: [],
+    profileModels: {},
+    fetchingModels: false,
     error: null,
     loading: false,
   });
@@ -427,5 +432,45 @@ describe("接入点与记忆", () => {
     });
     expect(api.upsertAgentMemory).toHaveBeenCalledOnce();
     expect(useAgentStore.getState().memories[0]?.enabled).toBe(false);
+  });
+
+  it("内置预设只拉一次,已拉过不再重复请求", async () => {
+    api.listProviderPresets.mockResolvedValue([
+      {
+        id: "zhipu",
+        label: "智谱 GLM",
+        protocol: "anthropic_messages",
+        baseUrl: "https://open.bigmodel.cn/api/anthropic",
+        modelsUrl: "https://open.bigmodel.cn/api/anthropic/v1/models",
+        website: "https://bigmodel.cn",
+        defaultModel: null,
+      },
+    ]);
+    await useAgentStore.getState().loadProviderPresets();
+    await useAgentStore.getState().loadProviderPresets();
+    expect(api.listProviderPresets).toHaveBeenCalledOnce();
+    expect(useAgentStore.getState().providerPresets).toHaveLength(1);
+  });
+
+  it("模型列表按端点缓存去重;刷新(force)绕过缓存重新请求", async () => {
+    const request = {
+      id: null,
+      protocol: "anthropic_messages" as const,
+      baseUrl: "https://open.bigmodel.cn/api/anthropic",
+      apiKey: null,
+    };
+    api.listProfileModels.mockResolvedValue([{ id: "glm-5.3", ownedBy: null }]);
+    await useAgentStore.getState().fetchProfileModels(request, false);
+    // 同端点第二次(打开下拉):吃缓存,不发第二条 IPC。
+    await useAgentStore.getState().fetchProfileModels(request, false);
+    expect(api.listProfileModels).toHaveBeenCalledOnce();
+    // 「刷新」按钮:force 绕过缓存,拿到新列表。
+    api.listProfileModels.mockResolvedValue([
+      { id: "glm-5.3", ownedBy: null },
+      { id: "glm-5.4", ownedBy: null },
+    ]);
+    const models = await useAgentStore.getState().fetchProfileModels(request, true);
+    expect(api.listProfileModels).toHaveBeenCalledTimes(2);
+    expect(models).toHaveLength(2);
   });
 });

@@ -15,6 +15,7 @@ import { useAgentStore } from "@/stores/agent";
 export default function ModelsSettingsPage() {
   useEffect(() => {
     void useAgentStore.getState().load();
+    void useAgentStore.getState().loadProviderPresets();
   }, []);
 
   return (

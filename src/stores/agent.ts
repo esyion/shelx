@@ -14,8 +14,11 @@ import type {
   AgentThread,
   ApprovalChoice,
   ApprovalDto,
+  ListModelsRequestDto,
   MemoryDto,
   ModelWindowDto,
+  ProviderPresetDto,
+  RemoteModelDto,
   ThreadSnapshotDto,
 } from "@/types";
 import {
@@ -46,6 +49,12 @@ export interface AgentStore {
   enums: AgentEnumsDto;
   /** 模型目录里的窗口事实,按小写模型名缓存;键不存在 = 还没查过,`known:false` = 目录没有这条模型。 */
   modelWindows: Record<string, ModelWindowDto>;
+  /** 内置提供商预设(「选择提供商」列表;后端单点定义端点事实)。 */
+  providerPresets: ProviderPresetDto[];
+  /** 远端模型列表缓存,键为 `协议|地址(空=官方)`;拉过一次的端点不必反复请求。 */
+  profileModels: Record<string, RemoteModelDto[]>;
+  /** 模型列表拉取进行中。 */
+  fetchingModels: boolean;
   /** 当前打开的线程。 */
   activeThreadId: string | null;
   /** 线程快照。 */
@@ -99,6 +108,13 @@ export interface AgentStore {
   probeProfile(request: Parameters<typeof api.testAgentProfile>[0]): Promise<boolean>;
   /** 查模型目录里该模型的窗口事实(接入点表单自动带出);同一模型名只查一次。 */
   lookupModelWindow(model: string): Promise<ModelWindowDto | null>;
+  /** 拉取内置提供商预设(静态表,进模型配置页时拉一次;已拉过则跳过)。 */
+  loadProviderPresets(): Promise<void>;
+  /** 拉取远端模型列表(表单「获取模型列表」;按端点缓存,失败原文可见可重试)。 */
+  fetchProfileModels(
+    request: ListModelsRequestDto,
+    force: boolean,
+  ): Promise<RemoteModelDto[]>;
   /** 保存记忆(成功返回 true;失败把原因写入 error 并返回 false,供界面保留草稿)。 */
   saveMemory(request: Parameters<typeof api.upsertAgentMemory>[0]): Promise<boolean>;
   /** 删除记忆。 */
@@ -152,6 +168,12 @@ function messageOf(error: unknown): string {
   return "未知错误";
 }
 
+/** 模型列表缓存键:`协议|地址(空=官方)`。 */
+function modelsCacheKey(request: ListModelsRequestDto): string {
+  const baseUrl = request.baseUrl?.trim() ?? "";
+  return `${request.protocol}|${baseUrl ? baseUrl : ""}`;
+}
+
 export const useAgentStore = create<AgentStore>((set, get) => ({
   threads: [],
   archivedThreads: [],
@@ -169,6 +191,9 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     },
   },
   modelWindows: {},
+  providerPresets: [],
+  profileModels: {},
+  fetchingModels: false,
   activeThreadId: null,
   snapshots: {},
   streams: {},
@@ -501,6 +526,37 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     } catch (error) {
       set({ error: messageOf(error) });
       return null;
+    }
+  },
+
+  async loadProviderPresets() {
+    if (get().providerPresets.length > 0) return;
+    try {
+      set({ providerPresets: await api.listProviderPresets() });
+    } catch (error) {
+      set({ error: messageOf(error) });
+    }
+  },
+
+  async fetchProfileModels(request, force) {
+    const cacheKey = modelsCacheKey(request);
+    const cached = get().profileModels[cacheKey];
+    // 「刷新」入口传 force=true 绕过缓存:供应商上新模型后能拿到新列表,
+    // 缓存只服务于「同一弹窗里重复打开下拉」的去重。
+    if (cached && !force) return cached;
+    set({ fetchingModels: true });
+    try {
+      const models = await api.listProfileModels(request);
+      set({
+        profileModels: { ...get().profileModels, [cacheKey]: models },
+        fetchingModels: false,
+      });
+      return models;
+    } catch (error) {
+      set({ fetchingModels: false });
+      const message = messageOf(error);
+      useUiStore.getState().toast(message, "error");
+      throw new Error(message);
     }
   },
 

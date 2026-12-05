@@ -205,6 +205,15 @@ fn document_uncanonical() -> Value {
                 ("TestProfileRequestDto", refer::<crate::dto::agent::TestProfileRequestDto>),
                 ("LookupModelRequestDto", refer::<crate::dto::agent::LookupModelRequestDto>),
                 ("ModelWindowDto", refer::<crate::dto::agent::ModelWindowDto>),
+                (
+                    "ProviderPresetDto",
+                    refer::<crate::dto::agent::ProviderPresetDto>,
+                ),
+                (
+                    "ListModelsRequestDto",
+                    refer::<crate::dto::agent::ListModelsRequestDto>,
+                ),
+                ("RemoteModelDto", refer::<crate::dto::agent::RemoteModelDto>),
                 ("WebSearchStatusDto", refer::<crate::dto::agent::WebSearchStatusDto>),
                 ("SaveWebSearchKeyRequestDto", refer::<crate::dto::agent::SaveWebSearchKeyRequestDto>),
                 ("TestWebSearchRequestDto", refer::<crate::dto::agent::TestWebSearchRequestDto>),

@@ -39,6 +39,7 @@ import {
   blankDraft,
   draftFromProfile,
   draftToRequest,
+  matchPreset,
   ProfileForm,
   type ProfileFormActions,
   type ProfileFormValues,
@@ -47,6 +48,7 @@ import {
 /** 模型配置管理。 */
 export function ProfileManager() {
   const profiles = useAgentStore((state) => state.profiles);
+  const presets = useAgentStore((state) => state.providerPresets);
   const saveProfile = useAgentStore((state) => state.saveProfile);
   const removeProfile = useAgentStore((state) => state.removeProfile);
   const probeProfile = useAgentStore((state) => state.probeProfile);
@@ -114,7 +116,7 @@ export function ProfileManager() {
             </EmptyMedia>
             <EmptyTitle>还没有模型接入点</EmptyTitle>
             <EmptyDescription>
-              填名称、协议与模型名,保存 API 密钥后点「测试并确认协议」即可开始对话。
+              选一个内置提供商,填上 API 密钥、从列表里挑模型即可开始对话。
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -126,15 +128,21 @@ export function ProfileManager() {
         </Empty>
       ) : (
         <ItemGroup className="gap-2">
-          {profiles.map((profile: AgentProfile) => (
-            <Item key={profile.id} variant="outline" size="sm">
-              <ItemContent>
-                <ItemTitle>{profile.label}</ItemTitle>
-                <ItemDescription>
-                  {`${PROTOCOL_DISPLAY[profile.protocol].label} · ${profile.model}`}
-                  {profile.baseUrl ? ` · ${profile.baseUrl}` : " · 官方地址"}
-                </ItemDescription>
-              </ItemContent>
+          {profiles.map((profile: AgentProfile) => {
+            const preset = matchPreset(presets, profile.protocol, profile.baseUrl ?? "");
+            return (
+              <Item key={profile.id} variant="outline" size="sm">
+                <ItemContent>
+                  <ItemTitle>{profile.label}</ItemTitle>
+                  <ItemDescription>
+                    {`${PROTOCOL_DISPLAY[profile.protocol].label} · ${profile.model}`}
+                    {preset
+                      ? ` · ${preset.label}`
+                      : profile.baseUrl
+                        ? ` · ${profile.baseUrl}`
+                        : " · 官方地址"}
+                  </ItemDescription>
+                </ItemContent>
               <ItemActions>
                 <Badge variant={profile.hasKey ? "secondary" : "destructive"}>
                   {profile.hasKey ? "密钥已保存" : "缺少密钥"}
@@ -147,7 +155,7 @@ export function ProfileManager() {
                   checked={profile.enabled}
                   onCheckedChange={(enabled) =>
                     void saveProfile({
-                      ...draftToRequest(draftFromProfile(profile)),
+                      ...draftToRequest(draftFromProfile(profile, presets), presets),
                       apiKey: null,
                       enabled,
                     })
@@ -157,7 +165,7 @@ export function ProfileManager() {
                   size="sm"
                   variant="ghost"
                   aria-label="编辑该接入点"
-                  onClick={() => setDraft(draftFromProfile(profile))}
+                  onClick={() => setDraft(draftFromProfile(profile, presets))}
                 >
                   编辑
                 </Button>
@@ -171,7 +179,8 @@ export function ProfileManager() {
                 </Button>
               </ItemActions>
             </Item>
-          ))}
+            );
+          })}
         </ItemGroup>
       )}
 

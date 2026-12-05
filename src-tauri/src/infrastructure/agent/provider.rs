@@ -116,6 +116,8 @@ pub fn build_completion(
 ///
 /// 只用于 profile 保存前的探测;失败按语义分类,便于界面把错误定位到具体原因。
 /// 直接收协议、模型与端点事实:探测对象可以尚未通过验证、尚未落库。
+/// 错误原文会做两道处理后再进入结论:把密钥本身替换成 `***`(个别网关会把
+/// 请求头回显进错误页),并截断到 512 字符(rig 的 Display 会整页打印响应体)。
 ///
 /// # Errors
 /// 密钥空白 → [`ProviderError::MissingApiKey`]。
@@ -128,7 +130,26 @@ pub async fn probe_protocol(
     let completion = build_completion(protocol, model.to_owned(), base_url, api_key)?;
     match completion.call(CompletionRequest::new("ping")).await {
         Ok(_) => Ok(ProbeOutcome::Supported),
-        Err(err) => Ok(classify_probe_error(&err)),
+        Err(err) => Ok(sanitize_probe_error(classify_probe_error(&err), api_key)),
+    }
+}
+
+/// 把探测结论里的原始错误串脱敏(密钥 → `***)并截断(512 字符)。
+fn sanitize_probe_error(outcome: ProbeOutcome, api_key: &str) -> ProbeOutcome {
+    match outcome {
+        ProbeOutcome::Other(detail) => {
+            let redacted = if api_key.trim().is_empty() {
+                detail
+            } else {
+                detail.replace(api_key.trim(), "***")
+            };
+            let mut taken: String = redacted.chars().take(512).collect();
+            if redacted.chars().count() > 512 {
+                taken.push('…');
+            }
+            ProbeOutcome::Other(taken)
+        }
+        other => other,
     }
 }
 
@@ -150,11 +171,41 @@ fn classify_probe_error(err: &rig::ProviderError) -> ProbeOutcome {
 }
 
 /// 探测结论的中文说明(界面直接展示,不暴露内部枚举原值)。
-pub fn probe_message(outcome: ProbeOutcome) -> &'static str {
+///
+/// `Other` 携带的原始错误串一并带出:笼统的「请检查地址网络」不提供任何
+/// 可定位的信息,原文(已脱敏)才能让用户知道端点实际回了什么。
+pub fn probe_message(outcome: ProbeOutcome) -> String {
     match outcome {
-        ProbeOutcome::Supported => "接入点支持要求的协议",
-        ProbeOutcome::Unsupported => "该接入点不提供本项目要求的协议(只实现旧版接口的网关无法使用)",
-        ProbeOutcome::CredentialRejected => "密钥被接入点拒绝",
-        ProbeOutcome::Other(_) => "接入点未能完成协议确认,请检查地址、网络或稍后重试",
+        ProbeOutcome::Supported => "接入点支持要求的协议".into(),
+        ProbeOutcome::Unsupported => {
+            "该接入点不提供本项目要求的协议(只实现旧版接口的网关无法使用)".into()
+        }
+        ProbeOutcome::CredentialRejected => "密钥被接入点拒绝".into(),
+        ProbeOutcome::Other(detail) => {
+            let detail = detail.trim();
+            if detail.is_empty() {
+                "接入点未能完成协议确认,请检查地址、网络或稍后重试".into()
+            } else {
+                format!("接入点未能完成协议确认:{detail}")
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{probe_message, ProbeOutcome};
+
+    #[test]
+    fn other_outcome_carries_the_original_detail() {
+        // 智谱系网关 200 + 错误 body 这类场景,原文必须带出来,不能只剩套话。
+        assert_eq!(
+            probe_message(ProbeOutcome::Other("HTTP 200: {\"code\":1001}".into())),
+            "接入点未能完成协议确认:HTTP 200: {\"code\":1001}"
+        );
+        // 空白原文回落到通用文案(依旧可读,不是空串)。
+        assert!(
+            probe_message(ProbeOutcome::Other("  ".into())).starts_with("接入点未能完成协议确认")
+        );
     }
 }
