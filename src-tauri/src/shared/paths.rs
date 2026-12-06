@@ -63,8 +63,32 @@ pub enum MigrationOutcome {
 pub fn resolve_data_dir(
     attempt_migration: bool,
 ) -> io::Result<(DataDirResolution, MigrationOutcome)> {
+    if let Some(dir) = debug_data_dir_override() {
+        create_dir_all_verified(&dir)?;
+        return Ok((
+            resolution(dir.clone(), dir, DataDirSource::Default),
+            MigrationOutcome::NotAttempted,
+        ));
+    }
     let home = dirs::home_dir().ok_or_else(|| io::Error::other("无法解析用户主目录"))?;
     resolve_data_dir_at(&home, attempt_migration)
+}
+
+/// 调试构建的数据目录覆盖:`SHELX_DATA_DIR` 非空时直接使用该目录。
+///
+/// 只为自测隔离而存在(调试实例可与已安装的正式版并行运行,且不碰真实数据);
+/// 正式包没有这段代码,数据目录恒为 `~/.shelx`(AGENTS.md §10)。
+#[cfg(debug_assertions)]
+fn debug_data_dir_override() -> Option<PathBuf> {
+    std::env::var_os("SHELX_DATA_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// 正式包:恒不覆盖。
+#[cfg(not(debug_assertions))]
+fn debug_data_dir_override() -> Option<PathBuf> {
+    None
 }
 
 /// [`resolve_data_dir`](fn@resolve_data_dir) 的提参核心,`home` 可注入以便测试。

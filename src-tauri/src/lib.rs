@@ -19,6 +19,23 @@ pub mod state;
 #[cfg(test)]
 mod ipc_contract;
 
+/// 调试构建的配置目录覆盖:`SHELX_CONFIG_DIR` 非空时使用该目录(设置与布局落这里)。
+///
+/// 只为自测隔离而存在:调试实例不读写正式版的设置文件;正式包没有这段代码,
+/// 配置目录恒为平台的应用配置目录(AGENTS.md §10)。
+#[cfg(debug_assertions)]
+fn debug_config_dir_override() -> Option<std::path::PathBuf> {
+    std::env::var_os("SHELX_CONFIG_DIR")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+/// 正式包:恒不覆盖。
+#[cfg(not(debug_assertions))]
+fn debug_config_dir_override() -> Option<std::path::PathBuf> {
+    None
+}
+
 /// 启动 Tauri 应用:注册插件、注入应用状态并挂载全部 command。
 ///
 /// 启动关键时序(均在 setup 内、任何文件句柄打开之前):
@@ -75,7 +92,8 @@ pub fn run() {
             // 系统托盘:常驻回到入口(显示主窗口/退出);失败属不可恢复装配错误。
             infrastructure::tray::setup(app.handle())?;
             // 设置/布局落在平台配置目录(AGENTS.md §10);此目录必须可用。
-            let config_dir = app.path().app_config_dir().expect("无法解析应用配置目录");
+            let config_dir = debug_config_dir_override()
+                .unwrap_or_else(|| app.path().app_config_dir().expect("无法解析应用配置目录"));
             std::fs::create_dir_all(&config_dir)
                 .unwrap_or_else(|err| panic!("配置目录创建失败({}): {err}", config_dir.display()));
 
