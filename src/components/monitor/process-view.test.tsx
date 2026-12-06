@@ -163,7 +163,10 @@ describe("ProcessView", () => {
     expect(
       await screen.findByText(/已请求退出进程 nginx\(编号 42\)/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/正常退出/)).not.toBeInTheDocument();
+    // toast 与弹窗关闭不在同一拍:弹窗要等退场过渡走完才卸载,同步断言会偶发失败。
+    await waitFor(() => {
+      expect(screen.queryByText(/正常退出/)).not.toBeInTheDocument();
+    });
   });
 
   it("结束进程失败展示错误 toast,弹窗保持打开", async () => {
