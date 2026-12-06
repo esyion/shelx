@@ -88,7 +88,7 @@ impl PromptBroker {
         Ok(answer)
     }
 
-    /// 发起键盘交互并等待逐条回答(S1:russh 0.63 拉取式循环的一环)。
+    /// 发起键盘交互并等待逐条回答(S1:russh 拉取式循环的一环)。
     pub async fn ask_auth(
         &self,
         name: &str,

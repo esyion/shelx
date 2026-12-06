@@ -1,7 +1,7 @@
-//! SQLite 向量存储防腐层:以项目自有 rusqlite 0.40 实现 rig 的向量存储契约。
+//! SQLite 向量存储防腐层:以项目自带的 rusqlite(当前 0.41.x)实现 rig 的向量存储契约。
 //!
-//! rig-sqlite(0.45 全系,含 main 分支)钉 `rusqlite ^0.32`,与本项目 rusqlite
-//! 0.40.2 在 libsqlite3-sys 的 `links = "sqlite3"`(全图仅允许一份)上不可共存,
+//! rig-sqlite(0.45 全系,含 main 分支)钉 `rusqlite ^0.32`,与本项目 rusqlite 0.41.x
+//! 在 libsqlite3-sys 的 `links = "sqlite3"`(全图仅允许一份)上不可共存,
 //! 见 Cargo.toml rig 注释;因此等价能力在防腐层自实现:文档与向量同库存储、
 //! 余弦 top-N 精确检索、rig 规范 `Filter` 元数据过滤与相似度阈值,评分口径与
 //! rig 的 in-memory store 一致。检索为精确暴力扫描 —— sqlite-vec 的 vec0 KNN

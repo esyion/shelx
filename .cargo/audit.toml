@@ -7,11 +7,10 @@
 # The legacy `--config` flag was removed in cargo-audit 0.21.
 #
 # Each entry in [advisories].ignore must be justified in CHANGELOG.md
-# (Unreleased / Security section).
+# (Unreleased / Security section). The list is intentionally empty: its
+# previous entry (RUSTSEC-2023-0071, rsa / Marvin Attack) became obsolete
+# once russh 0.65 locked rsa 0.10.0, the release the advisory names as
+# patched.
 
 [advisories]
-ignore = [
-  # rsa crate (Marvin Attack): required by the russh 'rsa' feature for
-  # legacy ssh-rsa server compatibility. Upstream has no fixed release.
-  "RUSTSEC-2023-0071",
-]
+ignore = []

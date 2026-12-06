@@ -54,7 +54,6 @@ jobs:
       - name: cargo audit
         # cargo-audit (>= 0.21) auto-discovers ./.cargo/audit.toml from
         # the current working directory; the legacy --config flag was
-        # removed. The ignore list there covers RUSTSEC-2023-0071
-        # (rsa / Marvin Attack) with justification in CHANGELOG.md
-        # Unreleased / Security.
+        # removed. Each entry in that file's ignore list must be justified
+        # in CHANGELOG.md Unreleased / Security (the list is empty).
         run: cargo audit --file src-tauri/Cargo.lock
