@@ -65,7 +65,15 @@ thiserror = "2"
 # --- SSH / SFTP(PRD §7.1)---
 # 加密后端用 ring:aws-lc-rs 默认后端在 Windows 构建需要 NASM/CMake;
 # 保留 flate2(zlib 压缩)与 rsa(老服务器 ssh-rsa 兼容)。
-russh = { version = "0.63.3", default-features = false, features = ["ring", "flate2", "rsa"] }
+# 升级 0.63.3 → 0.65.4:消除 RUSTSEC-2026-0495(agent server 对带 confirm 约束的密钥
+#       不经 Agent::confirm 即签名)。
+# 风险:停在首个修复线 0.65.x 的最新补丁;客户端 Handler / Handle 的 API 未变,现有代码零改动通过,
+#       随之带入 rsa 0.10.0(RUSTSEC-2023-0071 的修复版)与 ssh-key 0.7.0-rc.12。
+#       0.66 把大部分算法依赖改为可选并换用 ssh-encoding 0.4 / russh-cryptovec 0.66,步子更大,
+#       超出消除公告所需,需要时另行评估。
+# 回滚:版本号改回 "0.63.3" 后 `cargo update -p russh`(会重新引入上述公告)。
+#       回归用例见 tests/ssh_loopback.rs(回环握手 / TOFU / 认证 / exec)。
+russh = { version = "0.65.4", default-features = false, features = ["ring", "flate2", "rsa"] }
 russh-sftp = "3.0.0"
 tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "time", "sync", "io-util", "process"] }
 # ↑ process feature:Agent 本机工作区的 local_exec 用 tokio::process 起系统 shell
@@ -74,7 +82,13 @@ tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "time", "
 #   回滚:去掉 feature 并删除 infrastructure/local_exec.rs 与 local_ops 分支即可。
 
 # --- 本地存储与凭据(PRD §7.1)---
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+# 用途:本地库(~/.shelx)与内嵌的 SQLite 引擎(bundled,不依赖系统库)。
+# 升级 0.40.2 → 0.41.1:libsqlite3-sys 0.39.1 消除 RUSTSEC-2026-0459(CVE-2026-119375:
+#       库文件与同名 -wal 的页大小不一致时可能读出未初始化内存),内嵌引擎随之 3.53.2 → 3.54.1。
+# 风险:库文件格式不变,旧版本仍能打开同一份库;0.41 把 Statement::column_names / columns
+#       改为返回迭代器,本项目未用到,现有代码零改动通过。只升到 0.41 是满足公告的最小一步。
+# 回滚:版本号改回 "0.40.2" 后 `cargo update -p rusqlite`(会重新引入上述公告)。
+rusqlite = { version = "0.41.1", features = ["bundled"] }
 keyring = "4.2.0"
 # 钥匙串不可用时的降级加密(设计文档 §7.4):机器指纹派生 AES-GCM 密钥
 machine-uid = "0.6"
@@ -113,10 +127,10 @@ schemars = "1.2.3"
 #       MCP 客户端(rmcp)、cassette 录制回放与网络选项(websocket/socks/reqwest-middleware)。
 #       数据库只有 sqlite:不开任何 rig 外部数据库/向量库集成(lancedb/milvus/mongodb/neo4j/
 #       qdrant/s3vectors/scylladb/surrealdb/helixdb/postgres)——项目用不上,且 postgres 经 sqlx
-#       会拉 sqlx-sqlite、sqlite 经 rig-sqlite 会拉 rusqlite ^0.32,都与本项目 rusqlite 0.40.2
+#       会拉 sqlx-sqlite、sqlite 经 rig-sqlite 会拉 rusqlite ^0.32,都与本项目 rusqlite 0.41.1
 #       在 libsqlite3-sys(links="sqlite3" 全图仅允许一份)上原生冲突。
 #       rig-sqlite(向量存储)已决策不引入(2026-10-30):等价能力由 infrastructure/vector 防腐层
-#       以 rusqlite 0.40 自实现(精确余弦 top-N + rig VectorStore 契约,迁移 0010),保住 SQLite 3.50 引擎。
+#       以 rusqlite 0.41 自实现(精确余弦 top-N + rig VectorStore 契约,迁移 0010),内嵌引擎版本不被降级。
 #       原设计中"向量库/embedding/MCP 为非目标"不再成立,AGENT_DESIGN 待同步。
 # 风险:编译时间、二进制体积与依赖供应链面显著变大(candle/fastembed 拉 ort 等 native 依赖,
 #       fastembed 构建期会下载 ONNX 二进制);未使用的特性只增加体积,不影响运行时行为。
@@ -149,6 +163,11 @@ futures = "0.3"
 
 [dev-dependencies]
 tempfile = "3"
+# 用途:tests/ssh_loopback.rs 在运行时生成一次性的测试密钥(回环对端的主机密钥与用户私钥),
+#       避免把私钥材料放进仓库。复用 russh 已带入的 rand 0.10,锁文件里不新增 crate。
+# 风险:只在测试目标里链接,不进发布包。
+# 回滚:删除本行与 tests/ssh_loopback.rs 即可。
+rand = "0.10"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

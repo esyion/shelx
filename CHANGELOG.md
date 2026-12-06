@@ -992,6 +992,35 @@ running while the panel is collapsed.
 
 ### Security
 
+- **Dependency audit refreshed — the CI 依赖漏洞扫描 job is green again.**
+  RustSec published a batch of advisories between 2026-12-05 and 2026-12-06
+  for crates in the lock file. None came from application code; all are
+  cleared by moving the locked versions, without a wholesale `cargo update`:
+  - `russh` 0.63.3 → 0.65.4 — RUSTSEC-2026-0495: the agent *server* signed
+    with confirm-constrained keys without calling `Agent::confirm`. shelx
+    only uses russh's client side and its agent *client*, so it was not
+    exposed; the client `Handler` / `Handle` API is unchanged and no
+    application code had to change. A loopback test
+    (`src-tauri/tests/ssh_loopback.rs`, with russh's own server as the
+    peer) now covers handshake, host-key TOFU and mismatch blocking,
+    password and private-key auth and `exec` on every `cargo test`, where
+    the only transport coverage before needed a docker sshd.
+  - `rusqlite` 0.40.2 → 0.41.1 — RUSTSEC-2026-0459 / CVE-2026-119375:
+    `libsqlite3-sys` 0.38.2 could return uninitialized page-cache memory
+    when a database was opened next to a `-wal` file with a different page
+    size. The bundled SQLite engine moves from 3.53.2 to 3.54.1; the
+    database file format is unchanged and older builds can still open the
+    same database.
+  - Transitive, lock file only: `rmcp` 3.8.0 → 3.12.1 (RUSTSEC-2026-0462);
+    `zip` 3.0.0 / 8.6.0 → 9.9.0, through `epub` 2.1.6 and `candle-core`
+    0.11.1 (RUSTSEC-2026-0367, 0368, 0369, 0429, 0545, 0546, 0547, 0548);
+    `url` 2.5.8 → 2.5.9 (RUSTSEC-2026-0592); `cookie` 0.18.2 → 0.18.3
+    (RUSTSEC-2026-0594); `crypto-bigint` 0.7.5 → 0.7.11 (RUSTSEC-2026-0387);
+    `curve25519-dalek` 5.0.0 → 5.1.0 (RUSTSEC-2026-0620); `zstd` 0.13.3 →
+    0.13.6 and `zstd-safe` 7.3.0 → 7.4.2 (RUSTSEC-2026-0391, 0398, 0403).
+  - Yanked releases replaced: `async-executor` 1.14.0 → 1.14.1,
+    `clipboard-win` 5.4.1 → 5.5.0, `pin-project-lite` 0.2.17 → 0.2.19, and
+    `crypto-bigint` above.
 - **`rsa` crate (RUSTSEC-2023-0071, Marvin Attack).** shelx enables the
   `rsa` feature on `russh` to keep SSH-compatible with legacy servers
   that only support the `ssh-rsa` host-key algorithm. The upstream crate
