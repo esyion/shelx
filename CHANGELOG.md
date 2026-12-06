@@ -1021,15 +1021,13 @@ running while the panel is collapsed.
   - Yanked releases replaced: `async-executor` 1.14.0 → 1.14.1,
     `clipboard-win` 5.4.1 → 5.5.0, `pin-project-lite` 0.2.17 → 0.2.19, and
     `crypto-bigint` above.
-- **`rsa` crate (RUSTSEC-2023-0071, Marvin Attack).** shelx enables the
-  `rsa` feature on `russh` to keep SSH-compatible with legacy servers
-  that only support the `ssh-rsa` host-key algorithm. The upstream crate
-  has **no fixed release available**, and the attack requires a
-  network-positioned adversary against a client connecting to such a
-  legacy server. We accept this medium-severity risk; users who only
-  connect to modern servers (which default to `ssh-ed25519` /
-  `rsa-sha2-256/512`) are unaffected. Tracking upstream:
-  <https://rustsec.org/advisories/RUSTSEC-2023-0071>.
+- **`rsa` crate (RUSTSEC-2023-0071, Marvin Attack) — resolved.** shelx
+  enables the `rsa` feature on `russh` to stay compatible with legacy
+  servers that only offer the `ssh-rsa` host-key algorithm. The advisory
+  used to be accepted and ignored in `cargo audit` because upstream had no
+  fixed release. `russh` 0.65.4 brings `rsa` 0.10.0, the release the
+  advisory names as patched, so the advisory no longer matches the
+  dependency tree and its `ignore` entry in `.cargo/audit.toml` is removed.
 - **Transitive `unic-*` and `proc-macro-error` unmaintained warnings.**
   No upstream fix available; flagged by `cargo audit` in CI but the
   audit step is non-blocking (`continue-on-error: true`) until a
