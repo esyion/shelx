@@ -7,6 +7,21 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 > Versions prior to `0.2.0` were internal iterations before the project
 > was open-sourced; their changes are summarized under "Unreleased / 0.2.0".
 
+## [0.5.3] - 2026-12-07
+
+### Changed
+
+- **Provider brand logos in the 「选择提供商」 picker.** The wizard step and
+  the preset strip now show real vendor logos instead of the first-letter
+  tiles. 35 providers ship as inline SVGs under `src/lib/icons/providers/`
+  (extracted from `@lobehub/icons-static-svg` via cc-switch, MIT; near-black
+  strokes are rewritten to `currentColor` at generation time so monochrome
+  marks invert with the theme). Providers without a vector mark yet
+  (byteplus, teleai, moark, digitalocean, llamacpp) keep the letter tile
+  fallback. Adds the `bun run gen:icons` pipeline
+  (`scripts/gen-provider-icons.mjs` → `src/lib/icons/providers.gen.ts`,
+  generated file, do not edit).
+
 ## [0.5.2] - 2026-12-06
 
 Security maintenance release: every RustSec advisory that matched the lock
