@@ -7,6 +7,128 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 > Versions prior to `0.2.0` were internal iterations before the project
 > was open-sourced; their changes are summarized under "Unreleased / 0.2.0".
 
+## [0.5.1] - 2026-12-06
+
+Model configuration, reworked around how a model actually gets picked: choose
+an API format, pick the provider, paste a key, tick the models. The
+context-window and max-output fields are gone, the settings page only chooses
+the **default** model, and every conversation can switch models on its own.
+Provider presets follow cc-switch's layout (one card per vendor, plans ×
+regions as versions).
+
+### Changed
+
+- **API format comes first.** 添加接入点 is a three-step dialog: pick
+  Anthropic Messages or OpenAI Responses → pick the provider → fill in the
+  form. The provider list only shows vendors that offer the chosen format,
+  and each preset carries both formats' endpoints, so switching format keeps
+  the same provider. The first step shows how many endpoints you already
+  have per format.
+- **Provider presets follow cc-switch.** One card per vendor — 40 vendors in
+  four groups (模型厂商 / 第三方平台 / 云服务商 / 本地). Plans × regions are
+  versions of a vendor instead of separate entries: 智谱 GLM is a single card
+  with a 国内 / 海外 toggle rather than two duplicated endpoints, and Kimi,
+  火山方舟, 通义千问, 腾讯云 etc. expose their Coding Plan / Token Plan
+  variants as 套餐 toggles in the form. Endpoints known not to offer a
+  model-list API (several Coding / Token Plan gateways) no longer show a
+  获取模型列表 button that cannot work — their recommended models are
+  pre-ticked instead.
+- **An endpoint is an address, a key and a set of models.** The form no
+  longer asks for 上下文窗口 / 单次回复上限. Context windows come from a
+  built-in table of model facts (glm / kimi / deepseek / qwen3 / minimax /
+  grok …), with a 128K fallback for unknown names (previously 16K, which
+  over-compacted long conversations). 获取模型列表 pulls the vendor catalogue
+  when one exists; models can also be typed in.
+- **默认模型 in settings, switching in the chat.** 设置 → AI → 模型配置
+  picks the model new conversations start with; the endpoint list is split
+  by API format. The composer has a model menu (切换模型) grouped by endpoint.
+  Each conversation remembers its own endpoint + model, so switching mid-chat
+  only affects that conversation.
+- **Single-choice menus close after choosing** (model menu and approval-mode
+  menu in the composer). The assistant panel's empty state now offers a
+  新对话 button instead of a bare "no conversation selected".
+- **Third-party Anthropic-compatible endpoints send both credentials.** rig's
+  Anthropic client only sends `x-api-key`, while several vendors in the
+  cc-switch preset list document `Authorization: Bearer` alone (StepFun Step
+  Plan, Ollama Cloud …). Endpoints with a custom address now carry
+  `x-api-key` and `Authorization: Bearer` with the same key, for the
+  connection test and for the conversation alike; the official Anthropic
+  endpoint is unchanged.
+- **Pasted addresses work as pasted.** An Anthropic-format address that ends
+  in `/v1/messages`, `/messages` or `/v1` is normalised the same way for the
+  connection test and for the conversation, so the test and the chat can no
+  longer disagree about the URL.
+- **StepFun follows cc-switch's split.** Step Plan (Anthropic format) and
+  pay-as-you-go API (Responses format) are separate 套餐 versions, and the
+  海外 endpoints point at `api.stepfun.ai` (they pointed at the console host
+  and could not connect).
+
+### Fixed
+
+- **A failed run no longer locks the conversation.** `Failed` was not treated
+  as a finished state, so after any model error the composer stayed disabled
+  and the next message was rejected until the app restarted. Failed runs now
+  release the conversation; 照原问题重试 stays available.
+- **Model errors say what happened and what to do.** 智谱's「余额不足或无可用
+  资源包」(429 / 1113), rejected keys, missing endpoints, quota and rate-limit
+  errors are each translated into a one-line cause plus the way out, with the
+  raw response and request id kept as small print for troubleshooting. When a
+  reply cannot be parsed, the conversation re-probes the endpoint so the chat
+  shows the vendor's actual reason instead of an internal parser error.
+- **Connection test reads the reply itself.** 智谱's Responses endpoint answers
+  an invalid key with HTTP 200 + an error body; the test used to surface
+  rig's `the payload names no \`type\``. The test now sends one minimal
+  completion and classifies status code and body directly (2xx-with-error,
+  SSE, non-JSON, timeouts), redacting the key from anything echoed back.
+- **Model list errors use the same wording**, including the 200-with-error
+  body case and "this address has no model-list endpoint".
+- **Local endpoints work without a key.** 获取模型列表 and 测试连接 used to
+  demand a key even for 本地 providers; they now use the same placeholder the
+  save path already used.
+- **"Model not found" is no longer reported as a wrong address.** Some
+  vendors answer an unknown model with HTTP 404; the test and the chat now
+  say 服务商不认识这个模型 and point at the model list instead of 这个地址上
+  没有对应的接口. Chinese messages (智谱's「模型不存在」) are recognised too.
+- **The composer guards the send button and keeps your text.** When the
+  conversation's model has been removed from its endpoint, 发送 stays
+  disabled with the reason on it; when a send is rejected, the typed text
+  stays in the box. The model menu offers a way to 设置 → AI → 模型配置 when
+  no model is usable at all. Changing 默认模型 also applies to the empty new
+  conversation that is already open.
+- **Endpoint dialog fixes.** Re-picking the provider you already chose (or
+  返回表单) no longer clears the name, key or models; the first invalid field
+  is focused once on submit instead of stealing focus on every keystroke;
+  keys echoed by a vendor into an error body are redacted everywhere
+  (placeholder keys such as `local` are left alone).
+- **Continuing a paused run keeps its checkpoint.** If the conversation's
+  model is no longer available, 继续 refuses with the reason and the run
+  stays paused; it used to consume the checkpoint first, losing the run.
+- **Model windows for local model names.** `gpt-oss:20b`-style names now match
+  the built-in fact table.
+- **Database version stamp.** The 0.5.0 migration did not stamp
+  `PRAGMA user_version`, leaving databases at 9; migration 0011 stamps 11 and
+  a regression test covers upgrading a real 0.5.0 database.
+
+### Notes
+
+- Upgrading from 0.5.0 migrates in place: each endpoint keeps its model
+  (`models = [model]`) and every conversation remembers the model it started
+  with. The default model starts as the first usable one.
+- **GLM Coding Plan keys.** 智谱 only lets plan quota be used from the tools
+  it officially names (Claude Code, Codex, Cline …); shelx is not on that
+  list, so a plan key gets「余额不足」(1113) even with quota remaining. The
+  endpoint form now says so up front and the error explains it. Use a standard
+  pay-as-you-go / resource-pack key with shelx. shelx does not disguise
+  itself as another tool to get around the vendor's terms.
+- **What was verified, and how.** Preset endpoints were probed without
+  credentials (the path exists and which credential header the vendor reads
+  — 31 of 55 Anthropic-format endpoints demonstrably read `x-api-key`, none
+  rejected a request carrying both headers). Vendors that only say
+  "Unauthorized" to an unknown key could not be told apart and are covered by
+  sending both headers. Gateways that only speak Chat Completions are still
+  not supported: switch the endpoint to Anthropic Messages or OpenAI
+  Responses.
+
 ## [0.5.0] - 2026-12-05
 
 cc-switch-style provider presets for model endpoints. Adding an endpoint is
