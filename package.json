@@ -11,7 +11,8 @@
     "release": "node scripts/release.mjs",
     "bump": "node scripts/bump-version.mjs",
     "gen:ipc": "node scripts/gen-ipc.mjs",
-    "check:ipc": "node scripts/gen-ipc.mjs --check"
+    "check:ipc": "node scripts/gen-ipc.mjs --check",
+    "gen:icons": "node scripts/gen-provider-icons.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",

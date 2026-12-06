@@ -19,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ProviderIcon } from "@/components/provider-icon";
 import { openExternalUrl } from "@/app/api";
 import type { RemoteModelDto } from "@/types";
 import { ModelListEditor } from "./model-list-editor";
@@ -115,9 +116,12 @@ export function ProfileFields({
     <div className="flex flex-col gap-4">
       {/* 预设条(cc-switch 同款):名称 + 版本 + 端点 + 「更换」 */}
       <div className="flex items-center gap-3 rounded-lg border bg-muted/40 px-3 py-2.5">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background text-sm font-semibold">
-          {family ? family.label.slice(0, 1) : "自"}
-        </span>
+        <ProviderIcon
+          familyId={family?.id ?? ""}
+          label={family?.label ?? ""}
+          fallback="自"
+          size={32}
+        />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">
             {family ? family.label : "自定义配置"}

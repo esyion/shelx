@@ -14,6 +14,7 @@ import type { ProviderFamilyDto, ProtocolKind } from "@/types";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { ProviderIcon } from "@/components/provider-icon";
 import {
   API_FORMAT,
   CATEGORY_LABEL,
@@ -25,19 +26,6 @@ import {
 
 /** 分类导航里「全部」的标识(不属于任何分类枚举值)。 */
 const ALL = "all";
-
-/** 按提供商着色(同一家同色,视觉上把官方与常见厂商认出来;集中映射表)。 */
-const PROVIDER_COLORS: Record<string, string> = {
-  anthropic: "bg-orange-500/15 text-orange-600 dark:text-orange-400",
-  openai: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-  zhipu: "bg-blue-500/15 text-blue-600 dark:text-blue-400",
-  deepseek: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400",
-  kimi: "bg-purple-500/15 text-purple-600 dark:text-purple-400",
-  qwen: "bg-violet-500/15 text-violet-600 dark:text-violet-400",
-  qwencloud: "bg-violet-500/15 text-violet-600 dark:text-violet-400",
-  volcengine: "bg-cyan-500/15 text-cyan-600 dark:text-cyan-400",
-  minimax: "bg-red-500/15 text-red-600 dark:text-red-400",
-};
 
 /** 选择提供商步骤的属性。 */
 export type ProviderPickerProps = {
@@ -185,15 +173,11 @@ export function ProviderPicker({
               <ProviderCard
                 key={family.id}
                 icon={
-                  <span
-                    className={cn(
-                      "flex size-8 shrink-0 items-center justify-center rounded-lg border text-sm font-semibold",
-                      PROVIDER_COLORS[family.id] ??
-                        "bg-muted text-muted-foreground",
-                    )}
-                  >
-                    {family.label.slice(0, 1)}
-                  </span>
+                  <ProviderIcon
+                    familyId={family.id}
+                    label={family.label}
+                    size={32}
+                  />
                 }
                 name={family.label}
                 detail={versionsText(family, protocol)}
