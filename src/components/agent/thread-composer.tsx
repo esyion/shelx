@@ -7,7 +7,8 @@
  * 状态切换的某颗键上,否则新对话的发送键会塌到提示文字旁。空闲时是 ↑,运行中换
  * 成停止键(官网口径:同一颗键按状态换图标)。键盘提示(Enter 发送、Shift+Enter
  * 换行)直接当输入框占位文案 —— 底行左侧摆了模式切换,再放一行提示会被挤到换行。
- * 发送走 `form.requestSubmit()` 所以提交路径只有一条。官网的附件按钮与 Effort 菜
+ * 发送走 `form.requestSubmit()` 所以提交路径只有一条;对话选的模型不可用时发送键按住并
+ * 说明原因,发送被拒时输入留在框里不丢。官网的附件按钮与 Effort 菜
  * 单不放:发送契约里没有附件字段、设置里没有推理力度档位,没有后端能力就不摆假
  * 开关(AGENTS.md §4.1.1,含禁用占位的 + 键)。
  *
@@ -38,11 +39,12 @@ import { WorkspacePicker } from "./workspace-picker";
  * @param threadId 线程 ID;模型与模式选择按线程落库。
  * @param busy 是否有进行中的运行(运行中禁止再次发送)。
  * @param runningId 当前运行 ID;有值才把发送键换成停止键。
- * @param profileId 线程当前选中的接入点 ID;空串 = 还没选。
+ * @param profileId 线程当前绑定的接入点 ID。
+ * @param model 线程当前用的模型名。
  * @param approvalMode 线程当前选中的审批档位。
  * @param workspaceId 线程当前绑定的本机工作区;`null` = 不使用本机。
  * @param used 整段对话已用 tokens(与后端预算闸门同口径)。
- * @param contextWindow 该接入点实际生效的模型窗口;`null` = 未知(用量不报百分比)。
+ * @param contextWindow 这个对话所用模型的上下文窗口(后端模型目录带出);`null` = 未知(用量不报百分比)。
  * @param usage 最近一轮用量,悬浮详情里拆开显示。
  */
 export function ThreadComposer({
@@ -50,6 +52,7 @@ export function ThreadComposer({
   busy,
   runningId,
   profileId,
+  model,
   approvalMode,
   workspaceId,
   used,
@@ -60,6 +63,7 @@ export function ThreadComposer({
   busy: boolean;
   runningId: string | null;
   profileId: string;
+  model: string;
   approvalMode: ApprovalMode;
   workspaceId: string | null;
   used: number;
@@ -71,15 +75,25 @@ export function ThreadComposer({
   const dismissError = useAgentStore((state) => state.dismissError);
   const formRef = useRef<HTMLFormElement>(null);
   const [prompt, setPrompt] = useState("");
-  const canSend = !busy && prompt.trim().length > 0;
+  // 对话选的模型还在不在可用列表里:不在时发送必被后端拒绝,提前把发送键按住并说明,
+  // 不让用户打完一整段才吃一个错(AGENTS.md §4.1.1 前置条件要事前拦)。
+  const modelAvailable = useAgentStore((state) =>
+    state.profiles.some(
+      (profile) =>
+        profile.id === profileId &&
+        profile.enabled &&
+        profile.models.includes(model),
+    ),
+  );
+  const canSend = !busy && modelAvailable && prompt.trim().length > 0;
 
   /** 提交输入(发送前清错误,便于看出是新失败)。 */
   async function submit(): Promise<void> {
     const text = prompt.trim();
     if (!text) return;
     dismissError();
-    setPrompt("");
-    await send(text);
+    // 受理了才清空;被拒绝(模型不可用、后端校验不过)时输入留在框里,改完直接再发。
+    if (await send(text)) setPrompt("");
   }
 
   return (
@@ -113,7 +127,12 @@ export function ThreadComposer({
           <WorkspacePicker threadId={threadId} workspaceId={workspaceId} disabled={busy} />
           <ModeSelector threadId={threadId} approvalMode={approvalMode} disabled={busy} />
           <div className="ml-auto flex min-w-0 shrink items-center gap-2">
-            <ModelSelector threadId={threadId} profileId={profileId} disabled={busy} />
+            <ModelSelector
+              threadId={threadId}
+              profileId={profileId}
+              model={model}
+              disabled={busy}
+            />
             <ContextUsage
               used={used}
               contextWindow={contextWindow}
@@ -138,6 +157,11 @@ export function ThreadComposer({
                 className="rounded-full"
                 aria-label="发送"
                 disabled={!canSend}
+                title={
+                  modelAvailable
+                    ? undefined
+                    : "这个对话原来用的模型已不可用,先在右下角重新选择模型"
+                }
               >
                 <ArrowUp />
               </InputGroupButton>

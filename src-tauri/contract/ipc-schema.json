@@ -26,7 +26,7 @@
           "type": "object"
         },
         "AgentEnumsDto": {
-          "description": "界面候选枚举的单点来源(AGENTS.md §5:前端禁止自己抄一份取值)。\n\n一次取回候选与区间,避免抽屉每次打开都发多条 IPC;审批模式档位不在这里,\n它由设置契约 `agent.approvalMode` 提供(校验与界面档位同源)。",
+          "description": "界面候选枚举的单点来源(AGENTS.md §5:前端禁止自己抄一份取值)。\n\n一次取回候选,避免抽屉每次打开都发多条 IPC;审批模式档位不在这里,\n它由设置契约 `agent.approvalMode` 提供(校验与界面档位同源)。",
           "properties": {
             "approvalDecisions": {
               "description": "逐台批准的可选决策。",
@@ -35,6 +35,10 @@
               },
               "type": "array"
             },
+            "errorRawPrefix": {
+              "description": "模型服务报错说明里「原始返回」一行的前缀:界面据此把排查凭据(响应体摘要、\n请求 ID)排成次要小字,前面的「发生了什么 / 怎么办」按正常字号给人读。",
+              "type": "string"
+            },
             "memoryScopes": {
               "description": "共享记忆作用域。",
               "items": {
@@ -42,9 +46,12 @@
               },
               "type": "array"
             },
-            "profileLimits": {
-              "$ref": "#/$defs/ProfileLimitsDto",
-              "description": "接入点表单的 token 区间(上下文窗口 / 单次回复上限)。"
+            "presetCategories": {
+              "description": "内置提供商的分类(「选择提供商」左侧导航的分组与顺序)。",
+              "items": {
+                "$ref": "#/$defs/PresetCategory"
+              },
+              "type": "array"
             },
             "protocols": {
               "description": "可用协议(只有两种新协议)。",
@@ -58,7 +65,8 @@
             "protocols",
             "approvalDecisions",
             "memoryScopes",
-            "profileLimits"
+            "presetCategories",
+            "errorRawPrefix"
           ],
           "type": "object"
         },
@@ -721,9 +729,21 @@
                 "null"
               ]
             },
+            "model": {
+              "default": null,
+              "description": "这次对话用的模型;与 `profile_id` 成对出现。",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "profileId": {
-              "description": "模型配置 ID。",
-              "type": "string"
+              "default": null,
+              "description": "模型接入点 ID;与 `model` 成对出现。两者都不传 = 用默认模型。",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "title": {
               "default": "",
@@ -742,9 +762,28 @@
           "required": [
             "title",
             "profileId",
+            "model",
             "approvalMode",
             "boundSessionId",
             "workspaceId"
+          ],
+          "type": "object"
+        },
+        "DefaultModelDto": {
+          "description": "生效的默认模型(新对话用它起步)。",
+          "properties": {
+            "model": {
+              "description": "模型名。",
+              "type": "string"
+            },
+            "profileId": {
+              "description": "模型接入点 ID。",
+              "type": "string"
+            }
+          },
+          "required": [
+            "profileId",
+            "model"
           ],
           "type": "object"
         },
@@ -805,20 +844,6 @@
             "protocol",
             "baseUrl",
             "apiKey"
-          ],
-          "type": "object"
-        },
-        "LookupModelRequestDto": {
-          "additionalProperties": false,
-          "description": "查模型目录里的窗口事实(接入点表单自动带出用)。",
-          "properties": {
-            "model": {
-              "description": "模型名(与接入点里填的一致)。",
-              "type": "string"
-            }
-          },
-          "required": [
-            "model"
           ],
           "type": "object"
         },
@@ -927,43 +952,30 @@
             }
           ]
         },
-        "ModelWindowDto": {
-          "description": "模型目录返回的事实;字段为空表示目录没有这条记录,界面如实留空。",
-          "properties": {
-            "contextWindow": {
-              "description": "一次请求能读写的最大 tokens。",
-              "format": "uint32",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "displayName": {
-              "description": "目录里的可读名。",
+        "PresetCategory": {
+          "description": "内置提供商的分类(界面「选择提供商」的左侧导航;取值即导航分组)。",
+          "oneOf": [
+            {
+              "const": "vendor",
+              "description": "模型厂商自己的官方服务。",
               "type": "string"
             },
-            "known": {
-              "description": "目录里有没有这条模型(没有时上面两项必为空)。",
-              "type": "boolean"
+            {
+              "const": "platform",
+              "description": "聚合多家模型的第三方平台。",
+              "type": "string"
             },
-            "maxOutputTokens": {
-              "description": "单次回复的最大 tokens。",
-              "format": "uint32",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
+            {
+              "const": "cloud",
+              "description": "云服务商的模型服务。",
+              "type": "string"
+            },
+            {
+              "const": "local",
+              "description": "跑在本机的推理服务。",
+              "type": "string"
             }
-          },
-          "required": [
-            "displayName",
-            "contextWindow",
-            "maxOutputTokens",
-            "known"
-          ],
-          "type": "object"
+          ]
         },
         "ProbeDto": {
           "description": "协议探测结果。",
@@ -996,30 +1008,12 @@
           "type": "object"
         },
         "ProfileDto": {
-          "description": "模型配置(不含密钥,只说明有没有)。",
+          "description": "模型接入点(不含密钥,只说明有没有)。",
           "properties": {
             "baseUrl": {
-              "description": "自定义端点。",
+              "description": "自定义端点;null = 官方默认地址。",
               "type": [
                 "string",
-                "null"
-              ]
-            },
-            "contextWindow": {
-              "description": "用户手填的上下文窗口覆盖(tokens);`None` = 用模型目录的值。",
-              "format": "uint32",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "effectiveContextWindow": {
-              "description": "实际生效的上下文窗口:覆盖优先,否则目录值;两处都没有则 `None`(界面如实说\"窗口未知\")。",
-              "format": "uint32",
-              "minimum": 0,
-              "type": [
-                "integer",
                 "null"
               ]
             },
@@ -1039,66 +1033,31 @@
               "description": "名称。",
               "type": "string"
             },
-            "maxOutputTokens": {
-              "description": "用户手填的单次回复上限覆盖(tokens)。",
-              "format": "uint32",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "model": {
-              "description": "模型名。",
-              "type": "string"
+            "models": {
+              "description": "这个接入点上启用的模型(对话在输入框右下角按这份列表切换)。",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "protocol": {
               "$ref": "#/$defs/ProtocolKind",
-              "description": "协议。"
+              "description": "协议(API 格式)。"
             },
             "responsesVerified": {
               "description": "协议是否已确认。",
               "type": "boolean"
-            },
-            "windowSource": {
-              "description": "窗口来源:目录里那条模型的可读名;`None` = 目录没有这个模型。",
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
             "id",
             "label",
             "protocol",
-            "model",
             "baseUrl",
             "responsesVerified",
             "enabled",
             "hasKey",
-            "contextWindow",
-            "maxOutputTokens",
-            "effectiveContextWindow",
-            "windowSource"
-          ],
-          "type": "object"
-        },
-        "ProfileLimitsDto": {
-          "description": "接入点表单的 token 区间,由领域常量推导,前端不抄一份数字。",
-          "properties": {
-            "contextWindow": {
-              "$ref": "#/$defs/TokenRangeDto",
-              "description": "上下文窗口允许区间。"
-            },
-            "maxOutputTokens": {
-              "$ref": "#/$defs/TokenRangeDto",
-              "description": "单次回复上限允许区间(上界与窗口一致;另须小于窗口,规则在领域层)。"
-            }
-          },
-          "required": [
-            "contextWindow",
-            "maxOutputTokens"
+            "models"
           ],
           "type": "object"
         },
@@ -1117,8 +1076,8 @@
             }
           ]
         },
-        "ProviderPresetDto": {
-          "description": "内置提供商预设(界面「选择提供商」列表;端点事实来自各家官方文档)。",
+        "ProviderEndpointDto": {
+          "description": "内置提供商里一种 API 格式的落点(界面据此预填地址、推荐模型与「能否拉模型列表」)。",
           "properties": {
             "baseUrl": {
               "description": "接入点地址;`None` = 官方默认。",
@@ -1127,42 +1086,142 @@
                 "null"
               ]
             },
-            "defaultModel": {
-              "description": "推荐的默认模型;`None` = 由用户从列表里挑。",
+            "models": {
+              "description": "推荐模型(预选进模型列表;拉不到远端列表时的现成选项)。",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "modelsUrl": {
+              "description": "模型列表接口的完整地址;`None` = 这家不提供列表接口。",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "baseUrl",
+            "models",
+            "modelsUrl"
+          ],
+          "type": "object"
+        },
+        "ProviderFamilyDto": {
+          "description": "一家提供商(界面「选择提供商」里的一张卡片)。",
+          "properties": {
+            "aliases": {
+              "description": "搜索别名(小写、空格分隔)。",
+              "type": "string"
+            },
+            "apiKeyUrl": {
+              "description": "获取 API 密钥的页面;本地服务没有时为空串。",
+              "type": "string"
+            },
+            "category": {
+              "$ref": "#/$defs/PresetCategory",
+              "description": "分类(左侧导航分组)。"
+            },
+            "id": {
+              "description": "稳定标识。",
+              "type": "string"
+            },
+            "keyHint": {
+              "description": "密钥说明(入口处就要讲清楚的事);没有为 `None`。",
               "type": [
                 "string",
                 "null"
               ]
             },
-            "id": {
-              "description": "稳定标识(前端选中态;不落库)。",
-              "type": "string"
-            },
             "label": {
               "description": "中文显示名。",
               "type": "string"
             },
-            "modelsUrl": {
-              "description": "获取模型列表的完整端点。",
-              "type": "string"
-            },
-            "protocol": {
-              "$ref": "#/$defs/ProtocolKind",
-              "description": "协议。"
+            "versions": {
+              "description": "版本(套餐 × 地区)。",
+              "items": {
+                "$ref": "#/$defs/ProviderVersionDto"
+              },
+              "type": "array"
             },
             "website": {
-              "description": "获取 API 密钥的官方页面。",
+              "description": "官网。",
               "type": "string"
             }
           },
           "required": [
             "id",
             "label",
-            "protocol",
-            "baseUrl",
-            "modelsUrl",
+            "category",
             "website",
-            "defaultModel"
+            "apiKeyUrl",
+            "aliases",
+            "keyHint",
+            "versions"
+          ],
+          "type": "object"
+        },
+        "ProviderVersionDto": {
+          "description": "某家提供商的一个版本(套餐 × 地区)。",
+          "properties": {
+            "anthropic": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ProviderEndpointDto"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Anthropic Messages 格式的落点;`None` = 这家不提供该格式。"
+            },
+            "apiKeyUrl": {
+              "description": "这个版本的密钥页面(与厂商行不同时才有)。",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "稳定标识。",
+              "type": "string"
+            },
+            "plan": {
+              "description": "套餐名;空串表示不分套餐。",
+              "type": "string"
+            },
+            "region": {
+              "description": "地区名;空串表示不分地区。",
+              "type": "string"
+            },
+            "responses": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ProviderEndpointDto"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "OpenAI Responses 格式的落点;`None` = 这家不提供该格式。"
+            },
+            "website": {
+              "description": "这个版本的官网(与厂商行不同时才有)。",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "plan",
+            "region",
+            "website",
+            "apiKeyUrl",
+            "anthropic",
+            "responses"
           ],
           "type": "object"
         },
@@ -1311,7 +1370,7 @@
           "type": "object"
         },
         "RunState": {
-          "description": "一次运行(Run)的状态机。\n\n合法流转:\n- `Running → AwaitingApproval | Completed | Failed | Cancelled | Paused`\n- `AwaitingApproval → Running | Cancelled | Failed`(批准恢复 / 用户取消 / 应用重启被判定过期)\n\n`Completed`、`Cancelled`、`Paused` 为终态;`Failed` 后用户可在同线程重新发起(新 Run);\n`Paused` 只因连续执行轮数到达上限,断点上下文随运行记录保存,继续时另起新 Run。",
+          "description": "一次运行(Run)的状态机。\n\n合法流转:\n- `Running → AwaitingApproval | Completed | Failed | Cancelled | Paused`\n- `AwaitingApproval → Running | Cancelled | Failed`(批准恢复 / 用户取消 / 应用重启被判定过期)\n\n`Completed`、`Failed`、`Cancelled`、`Paused` 都是终态 —— 这一轮 Run 不再变化;失败与\n暂停之后用户在同线程继续,走的都是**新** Run。运行登记靠终态判断「这一轮还占不占着\n对话」,所以 `Failed` 必须算终态:漏掉它,失败的运行会一直被当成进行中。\n`Paused` 只因连续执行轮数到达上限,断点上下文随运行记录保存,继续时另起新 Run。",
           "oneOf": [
             {
               "const": "running",
@@ -1417,6 +1476,25 @@
             "threadId",
             "prompt",
             "boundSessionId"
+          ],
+          "type": "object"
+        },
+        "SetDefaultModelRequestDto": {
+          "additionalProperties": false,
+          "description": "设置默认模型请求。",
+          "properties": {
+            "model": {
+              "description": "模型名(必须在该接入点的启用列表里)。",
+              "type": "string"
+            },
+            "profileId": {
+              "description": "模型接入点 ID。",
+              "type": "string"
+            }
+          },
+          "required": [
+            "profileId",
+            "model"
           ],
           "type": "object"
         },
@@ -1669,6 +1747,15 @@
                 "null"
               ]
             },
+            "contextWindow": {
+              "description": "对话所用模型的上下文窗口(tokens),由模型目录带出;目录没有这个模型时为 null\n(界面如实说\"窗口未知\",不拿猜的数当分母)。",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "createdAt": {
               "description": "创建时间。",
               "format": "int64",
@@ -1682,6 +1769,10 @@
               "$ref": "#/$defs/ThreadLifecycle",
               "description": "生命周期:未发送 / 对话 / 已归档。"
             },
+            "model": {
+              "description": "这个对话用的模型(该接入点启用列表里的一项;输入框右下角可随时切换)。",
+              "type": "string"
+            },
             "pinnedAt": {
               "description": "置顶时间(`None` = 未置顶;列表置顶在前、按置顶时间倒序)。",
               "format": "int64",
@@ -1691,7 +1782,7 @@
               ]
             },
             "profileId": {
-              "description": "模型配置 ID。",
+              "description": "模型接入点 ID。",
               "type": "string"
             },
             "title": {
@@ -1715,6 +1806,7 @@
             "id",
             "title",
             "profileId",
+            "model",
             "approvalMode",
             "boundSessionId",
             "workspaceId",
@@ -1722,7 +1814,8 @@
             "updatedAt",
             "pinnedAt",
             "archivedAt",
-            "lifecycle"
+            "lifecycle",
+            "contextWindow"
           ],
           "type": "object"
         },
@@ -1811,28 +1904,6 @@
           ],
           "type": "object"
         },
-        "TokenRangeDto": {
-          "description": "一段 token 数值区间(闭区间),界面档位与前端校验同源用(AGENTS.md §5)。",
-          "properties": {
-            "max": {
-              "description": "最大值(tokens)。",
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "min": {
-              "description": "最小值(tokens)。",
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "min",
-            "max"
-          ],
-          "type": "object"
-        },
         "ToolCategory": {
           "description": "工具调用对世界的影响类别。",
           "oneOf": [
@@ -1877,6 +1948,14 @@
                 "null"
               ]
             },
+            "model": {
+              "default": null,
+              "description": "这次对话改用的模型;与 `profile_id` 成对传入。",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "pinned": {
               "default": null,
               "description": "置顶(`true` = 置顶,`false` = 取消置顶);不传不改。",
@@ -1887,7 +1966,7 @@
             },
             "profileId": {
               "default": null,
-              "description": "模型配置 ID。",
+              "description": "模型接入点 ID;与 `model` 成对传入才换模型。",
               "type": [
                 "string",
                 "null"
@@ -1921,6 +2000,7 @@
             "boundSessionId",
             "workspaceId",
             "profileId",
+            "model",
             "pinned"
           ],
           "type": "object"
@@ -1970,7 +2050,7 @@
         },
         "UpsertProfileRequestDto": {
           "additionalProperties": false,
-          "description": "保存模型配置请求。",
+          "description": "保存模型接入点请求。",
           "properties": {
             "apiKey": {
               "default": null,
@@ -1982,19 +2062,9 @@
             },
             "baseUrl": {
               "default": null,
-              "description": "自定义端点。",
+              "description": "自定义端点;预设端点也按地址原样传入(后端据此判定「命中预设 = 协议已确认」)。",
               "type": [
                 "string",
-                "null"
-              ]
-            },
-            "contextWindow": {
-              "default": null,
-              "description": "上下文窗口覆盖(tokens);不传 = 用模型目录的值。",
-              "format": "uint32",
-              "minimum": 0,
-              "type": [
-                "integer",
                 "null"
               ]
             },
@@ -2015,23 +2085,17 @@
               "description": "名称。",
               "type": "string"
             },
-            "maxOutputTokens": {
-              "default": null,
-              "description": "单次回复上限覆盖(tokens);不传 = 用模型目录的值。",
-              "format": "uint32",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "model": {
-              "description": "模型名。",
-              "type": "string"
+            "models": {
+              "default": [],
+              "description": "这个接入点上启用的模型(至少一个;应用层去重、去空白)。",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "protocol": {
               "$ref": "#/$defs/ProtocolKind",
-              "description": "协议。"
+              "description": "协议(API 格式)。"
             },
             "responsesVerified": {
               "default": false,
@@ -2043,13 +2107,11 @@
             "id",
             "label",
             "protocol",
-            "model",
             "baseUrl",
             "responsesVerified",
             "apiKey",
             "enabled",
-            "contextWindow",
-            "maxOutputTokens"
+            "models"
           ],
           "type": "object"
         },
@@ -2181,14 +2243,14 @@
         "CreateThreadRequestDto": {
           "$ref": "#/$defs/CreateThreadRequestDto"
         },
+        "DefaultModelDto": {
+          "$ref": "#/$defs/DefaultModelDto"
+        },
         "DetachRequestDto": {
           "$ref": "#/$defs/DetachRequestDto"
         },
         "ListModelsRequestDto": {
           "$ref": "#/$defs/ListModelsRequestDto"
-        },
-        "LookupModelRequestDto": {
-          "$ref": "#/$defs/LookupModelRequestDto"
         },
         "MemoryDto": {
           "$ref": "#/$defs/MemoryDto"
@@ -2202,8 +2264,8 @@
         "MessageRole": {
           "$ref": "#/$defs/MessageRole"
         },
-        "ModelWindowDto": {
-          "$ref": "#/$defs/ModelWindowDto"
+        "PresetCategory": {
+          "$ref": "#/$defs/PresetCategory"
         },
         "ProbeDto": {
           "$ref": "#/$defs/ProbeDto"
@@ -2214,8 +2276,14 @@
         "ProtocolKind": {
           "$ref": "#/$defs/ProtocolKind"
         },
-        "ProviderPresetDto": {
-          "$ref": "#/$defs/ProviderPresetDto"
+        "ProviderEndpointDto": {
+          "$ref": "#/$defs/ProviderEndpointDto"
+        },
+        "ProviderFamilyDto": {
+          "$ref": "#/$defs/ProviderFamilyDto"
+        },
+        "ProviderVersionDto": {
+          "$ref": "#/$defs/ProviderVersionDto"
         },
         "RemoteModelDto": {
           "$ref": "#/$defs/RemoteModelDto"
@@ -2243,6 +2311,9 @@
         },
         "SendMessageRequestDto": {
           "$ref": "#/$defs/SendMessageRequestDto"
+        },
+        "SetDefaultModelRequestDto": {
+          "$ref": "#/$defs/SetDefaultModelRequestDto"
         },
         "TargetDto": {
           "$ref": "#/$defs/TargetDto"
@@ -2307,6 +2378,7 @@
         "ToolCategory",
         "MemoryScope",
         "TargetScope",
+        "PresetCategory",
         "MessageRole",
         "AgentUsage",
         "AgentEvent",
@@ -2332,9 +2404,11 @@
         "DetachRequestDto",
         "UpsertProfileRequestDto",
         "TestProfileRequestDto",
-        "LookupModelRequestDto",
-        "ModelWindowDto",
-        "ProviderPresetDto",
+        "DefaultModelDto",
+        "SetDefaultModelRequestDto",
+        "ProviderFamilyDto",
+        "ProviderVersionDto",
+        "ProviderEndpointDto",
         "ListModelsRequestDto",
         "RemoteModelDto",
         "WebSearchStatusDto",

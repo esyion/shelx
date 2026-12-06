@@ -178,6 +178,7 @@ fn document_uncanonical() -> Value {
                 ("ToolCategory", refer::<crate::domain::agent::ToolCategory>),
                 ("MemoryScope", refer::<crate::domain::agent::MemoryScope>),
                 ("TargetScope", refer::<crate::domain::agent::TargetScope>),
+                ("PresetCategory", refer::<crate::domain::agent::PresetCategory>),
                 ("MessageRole", refer::<crate::application::agent::types::MessageRole>),
                 ("AgentUsage", refer::<crate::application::agent::events::AgentUsage>),
                 ("AgentEvent", refer::<crate::application::agent::events::AgentEvent>),
@@ -203,11 +204,19 @@ fn document_uncanonical() -> Value {
                 ("DetachRequestDto", refer::<crate::dto::agent::DetachRequestDto>),
                 ("UpsertProfileRequestDto", refer::<crate::dto::agent::UpsertProfileRequestDto>),
                 ("TestProfileRequestDto", refer::<crate::dto::agent::TestProfileRequestDto>),
-                ("LookupModelRequestDto", refer::<crate::dto::agent::LookupModelRequestDto>),
-                ("ModelWindowDto", refer::<crate::dto::agent::ModelWindowDto>),
+                ("DefaultModelDto", refer::<crate::dto::agent::DefaultModelDto>),
+                ("SetDefaultModelRequestDto", refer::<crate::dto::agent::SetDefaultModelRequestDto>),
                 (
-                    "ProviderPresetDto",
-                    refer::<crate::dto::agent::ProviderPresetDto>,
+                    "ProviderFamilyDto",
+                    refer::<crate::dto::agent::ProviderFamilyDto>,
+                ),
+                (
+                    "ProviderVersionDto",
+                    refer::<crate::dto::agent::ProviderVersionDto>,
+                ),
+                (
+                    "ProviderEndpointDto",
+                    refer::<crate::dto::agent::ProviderEndpointDto>,
                 ),
                 (
                     "ListModelsRequestDto",

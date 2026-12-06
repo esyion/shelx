@@ -59,14 +59,18 @@ export function ModeSelector({
   const Icon = MODE_ICON[approvalMode];
   /** 审批档位候选直接取后端契约(界面不复制枚举取值,AGENTS.md §5)。 */
   const options = useMemo<ApprovalMode[]>(() => {
-    const kind = schema?.find((spec) => spec.path === "agent.approvalMode")?.kind;
+    const kind = schema?.find(
+      (spec) => spec.path === "agent.approvalMode",
+    )?.kind;
     return kind?.kind === "enum" ? (kind.options as ApprovalMode[]) : [];
   }, [schema]);
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<InputGroupButton type="button" size="sm" disabled={disabled} />}
+        render={
+          <InputGroupButton type="button" size="sm" disabled={disabled} />
+        }
         aria-label={display.label}
         title={display.label}
       >
@@ -81,13 +85,21 @@ export function ModeSelector({
           <DropdownMenuRadioGroup
             value={approvalMode}
             onValueChange={(value) =>
-              void patchThread(threadId, { approvalMode: value as ApprovalMode })
+              void patchThread(threadId, {
+                approvalMode: value as ApprovalMode,
+              })
             }
           >
             {options.map((mode) => {
               const Icon = MODE_ICON[mode];
               return (
-                <DropdownMenuRadioItem key={mode} value={mode} className="items-start gap-2 py-1.5">
+                // 单选菜单选完就收起(Base UI 的单选项默认不收)。
+                <DropdownMenuRadioItem
+                  key={mode}
+                  value={mode}
+                  closeOnClick
+                  className="items-start gap-2 py-1.5"
+                >
                   <Icon className="mt-0.5" />
                   <span className="flex flex-col items-start gap-0.5">
                     <span>{APPROVAL_MODE_DISPLAY[mode].label}</span>

@@ -70,6 +70,27 @@ pub(crate) fn map_err<T>(result: Result<T, AgentError>) -> IpcResult<T> {
     }
 }
 
+/// 把请求里的「接入点 + 模型」两项收成一组选择:都不传 = `None`(沿用默认/当前模型);
+/// 成对传入才换模型,只传其中一个属于入参错误。
+fn model_selection(
+    profile_id: Option<String>,
+    model: Option<String>,
+) -> Result<Option<crate::application::agent::types::ModelSelection>, IpcError> {
+    match (profile_id, model) {
+        (None, None) => Ok(None),
+        (Some(profile_id), Some(model)) => {
+            Ok(Some(crate::application::agent::types::ModelSelection {
+                profile_id,
+                model,
+            }))
+        }
+        _ => Err(IpcError::new(
+            IpcErrorCode::InvalidArgument,
+            "接入点与模型必须成对传入(都不传表示不改)",
+        )),
+    }
+}
+
 /// 列出线程。
 #[tauri::command]
 pub fn list_agent_threads(state: State<AppState>) -> IpcResult<Vec<crate::dto::agent::ThreadDto>> {
@@ -151,9 +172,13 @@ pub fn create_agent_thread(
         Some(value) if value.trim().is_empty() => Some(None),
         Some(value) => Some(Some(value)),
     };
+    let selection = match model_selection(request.profile_id, request.model) {
+        Ok(selection) => selection,
+        Err(err) => return IpcResult::err(err),
+    };
     let draft = crate::application::agent::types::NewThread {
         title: request.title,
-        profile_id: request.profile_id,
+        selection,
         approval: request.approval_mode.unwrap_or(settings_default),
         bound_session_id: request.bound_session_id,
         workspace_id: workspace,
@@ -161,7 +186,7 @@ pub fn create_agent_thread(
     map_err(state.agent.create_thread(draft).map(Into::into))
 }
 
-/// 修改线程(标题 / 审批档 / 绑定 / 工作区 / profile / 置顶)。
+/// 修改线程(标题 / 审批档 / 绑定 / 工作区 / 模型 / 置顶)。
 #[tauri::command]
 pub fn update_agent_thread(
     state: State<AppState>,
@@ -181,17 +206,24 @@ pub fn update_agent_thread(
             Some(value)
         }
     });
+    // 换模型必须成对:接入点与模型一起换,避免「换了接入点却留着旧模型名」的半截状态。
+    let selection = match model_selection(request.profile_id, request.model) {
+        Ok(selection) => selection,
+        Err(err) => return IpcResult::err(err),
+    };
     map_err(
         state
             .agent
             .update_thread(
                 &request.thread_id,
-                request.title,
-                request.approval_mode,
-                bound,
-                workspace,
-                request.profile_id,
-                request.pinned,
+                crate::application::agent::ThreadPatch {
+                    title: request.title,
+                    approval: request.approval_mode,
+                    bound_session_id: bound,
+                    workspace_id: workspace,
+                    selection,
+                    pinned: request.pinned,
+                },
             )
             .map(Into::into),
     )

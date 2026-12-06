@@ -114,6 +114,15 @@ impl AgentStore for NullStore {
     fn delete_profile(&self, _id: &str) -> Result<(), StoreFault> {
         Ok(())
     }
+    fn default_model(&self) -> Result<Option<super::types::ModelSelection>, StoreFault> {
+        Ok(None)
+    }
+    fn set_default_model(
+        &self,
+        _selection: &super::types::ModelSelection,
+    ) -> Result<(), StoreFault> {
+        Ok(())
+    }
     fn store_put(&self, _space: &str, _name: &str, _bytes: &[u8]) -> Result<(), StoreFault> {
         Ok(())
     }

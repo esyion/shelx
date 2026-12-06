@@ -10,7 +10,13 @@
  * 位置:一轮回答始终排在思考与步骤之下,且历史副本与流式时间线只渲染一份。
  */
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentEvent, ThreadSnapshotDto } from "@/types";
 import { AppShell } from "@/components/layout/app-shell";
@@ -25,6 +31,7 @@ const api = vi.hoisted(() => ({
   listAgentProfiles: vi.fn(),
   listAgentMemories: vi.fn(),
   listAgentEnums: vi.fn(),
+  getDefaultModel: vi.fn(),
   getAgentThread: vi.fn(),
   createAgentThread: vi.fn(),
   archiveAgentThread: vi.fn(),
@@ -60,14 +67,28 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
 }));
 // 侧栏与工作区的重东西(jsdom 跑不了 xterm / 连接树)与断言无关,一律打桩。
-vi.mock("@/components/monitor/sidebar-monitor", () => ({ SidebarMonitor: () => null }));
-vi.mock("@/components/layout/update-button", () => ({ UpdateButton: () => null }));
-vi.mock("@/components/connection/connection-tree", () => ({ ConnectionTree: () => null }));
-vi.mock("@/components/terminal/terminal-view", () => ({ TerminalView: () => null }));
+vi.mock("@/components/monitor/sidebar-monitor", () => ({
+  SidebarMonitor: () => null,
+}));
+vi.mock("@/components/layout/update-button", () => ({
+  UpdateButton: () => null,
+}));
+vi.mock("@/components/connection/connection-tree", () => ({
+  ConnectionTree: () => null,
+}));
+vi.mock("@/components/terminal/terminal-view", () => ({
+  TerminalView: () => null,
+}));
 vi.mock("@/components/files/file-manager", () => ({ FileManager: () => null }));
-vi.mock("@/components/monitor/monitor-view", () => ({ MonitorView: () => null }));
-vi.mock("@/components/monitor/process-view", () => ({ ProcessView: () => null }));
-vi.mock("@/components/transfers/transfer-center", () => ({ TransferCenter: () => null }));
+vi.mock("@/components/monitor/monitor-view", () => ({
+  MonitorView: () => null,
+}));
+vi.mock("@/components/monitor/process-view", () => ({
+  ProcessView: () => null,
+}));
+vi.mock("@/components/transfers/transfer-center", () => ({
+  TransferCenter: () => null,
+}));
 
 /** 一份「有历史、没在跑」的线程快照(轮次时间线由已发布事件构成)。 */
 const snapshot = {
@@ -77,6 +98,8 @@ const snapshot = {
     approvalMode: "read_only_auto",
     boundSessionId: null,
     profileId: "p1",
+    model: "glm-5.3",
+    contextWindow: null,
     createdAt: 1,
     updatedAt: 2,
   },
@@ -95,7 +118,13 @@ const snapshot = {
       turns: 1,
       createdAt: 2,
       timeline: [
-        { threadId: "t1", runId: "r1", seq: 1, kind: "reasoning_delta", text: "先看磁盘占用" },
+        {
+          threadId: "t1",
+          runId: "r1",
+          seq: 1,
+          kind: "reasoning_delta",
+          text: "先看磁盘占用",
+        },
         {
           threadId: "t1",
           runId: "r1",
@@ -103,8 +132,7 @@ const snapshot = {
           kind: "tool_call",
           toolName: "exec",
           category: "read_only",
-          argsJson: '{"argv":["df","-h"]}'
-,
+          argsJson: '{"argv":["df","-h"]}',
           callId: "c1",
         },
         {
@@ -114,13 +142,18 @@ const snapshot = {
           kind: "tool_result",
           toolName: "exec",
           category: "read_only",
-          argsJson: '{"argv":["df","-h"]}'
-,
+          argsJson: '{"argv":["df","-h"]}',
           callId: "c1",
           status: "ok",
           summary: "1 台完成",
         },
-        { threadId: "t1", runId: "r1", seq: 4, kind: "text_delta", text: "磁盘满了" },
+        {
+          threadId: "t1",
+          runId: "r1",
+          seq: 4,
+          kind: "text_delta",
+          text: "磁盘满了",
+        },
       ],
     },
   ],
@@ -131,7 +164,11 @@ const snapshot = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useUiStore.setState({ agentOpen: false, sidebarCollapsed: false, agentPanelSplit: null });
+  useUiStore.setState({
+    agentOpen: false,
+    sidebarCollapsed: false,
+    agentPanelSplit: null,
+  });
   useAgentStore.setState({
     threads: [
       {
@@ -141,6 +178,8 @@ beforeEach(() => {
         boundSessionId: null,
         workspaceId: null,
         profileId: "p1",
+        model: "glm-5.3",
+        contextWindow: null,
         createdAt: 1,
         updatedAt: 2,
         pinnedAt: null,
@@ -162,6 +201,7 @@ beforeEach(() => {
   api.listArchivedAgentThreads.mockResolvedValue([]);
   api.listAgentProfiles.mockResolvedValue([]);
   api.listAgentMemories.mockResolvedValue([]);
+  api.getDefaultModel.mockResolvedValue(null);
   api.listAgentEnums.mockResolvedValue({
     protocols: ["openai_responses", "anthropic_messages"],
     approvalDecisions: ["denied", "allowed_once", "allowed_always"],
@@ -207,8 +247,12 @@ describe("AI 助手停靠右栏形态", () => {
     // 主列没有被卸载也没有被盖住:空态文案与面板同屏。
     expect(screen.getByText("还没有打开任何链接")).toBeTruthy();
     // 面板壳是 ResizablePanel + 拖拽手柄,页面上不存在 Drawer 弹层节点。
-    expect(container.querySelector('[data-slot="resizable-panel-group"]')).toBeTruthy();
-    expect(screen.getByRole("separator", { name: "调整 AI 助手面板宽度" })).toBeTruthy();
+    expect(
+      container.querySelector('[data-slot="resizable-panel-group"]'),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("separator", { name: "调整 AI 助手面板宽度" }),
+    ).toBeTruthy();
     expect(document.querySelector('[data-slot="drawer-viewport"]')).toBeNull();
   });
 
@@ -217,7 +261,9 @@ describe("AI 助手停靠右栏形态", () => {
     useUiStore.setState({ agentOpen: true });
     await screen.findByLabelText("向 Agent 提问");
     useUiStore.setState({ agentOpen: false });
-    await waitFor(() => expect(screen.queryByLabelText("向 Agent 提问")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByLabelText("向 Agent 提问")).toBeNull(),
+    );
     expect(useAgentStore.getState().snapshots.t1?.runs).toHaveLength(1);
     useUiStore.setState({ agentOpen: true });
     expect(await screen.findByLabelText("向 Agent 提问")).toBeTruthy();
@@ -228,7 +274,9 @@ describe("AI 助手停靠右栏形态", () => {
     render(<AppShell />);
     expect(useUiStore.getState().agentOpen).toBe(false);
     expect(screen.queryByLabelText("AI 助手")).toBeNull();
-    expect(screen.queryByRole("separator", { name: "调整 AI 助手面板宽度" })).toBeNull();
+    expect(
+      screen.queryByRole("separator", { name: "调整 AI 助手面板宽度" }),
+    ).toBeNull();
     // 主列照常渲染。
     expect(screen.getByText("还没有打开任何链接")).toBeTruthy();
   });
@@ -236,20 +284,31 @@ describe("AI 助手停靠右栏形态", () => {
 
 describe("一轮的渲染顺序", () => {
   /** 取某段文字在文档流里的位置(渲染顺序就是断言对象)。 */
-  const at = (container: HTMLElement, needle: string) => container.textContent?.indexOf(needle) ?? -1;
+  const at = (container: HTMLElement, needle: string) =>
+    container.textContent?.indexOf(needle) ?? -1;
 
   it("回答排在思考与步骤之下,且全文只有一份", async () => {
     useAgentStore.setState({ streams: {} });
     const { container } = render(<AgentThread threadId="t1" />);
     expect(await screen.findByText("执行命令完成")).toBeTruthy();
-    expect(at(container, "web-01 为什么慢")).toBeLessThan(at(container, "思考过程"));
-    expect(at(container, "思考过程")).toBeLessThan(at(container, "执行命令完成"));
-    expect(at(container, "执行命令完成")).toBeLessThan(at(container, "磁盘满了"));
+    expect(at(container, "web-01 为什么慢")).toBeLessThan(
+      at(container, "思考过程"),
+    );
+    expect(at(container, "思考过程")).toBeLessThan(
+      at(container, "执行命令完成"),
+    );
+    expect(at(container, "执行命令完成")).toBeLessThan(
+      at(container, "磁盘满了"),
+    );
     // 界面只读这一轮的事件日志,不再读 messages 投影,所以回答不会有两份。
     expect(screen.getAllByText("磁盘满了")).toHaveLength(1);
     // 一轮只有一个 Agent 外壳:思考、步骤、回答排在同一个 Message 里,不各带一份头像。
-    expect(container.querySelectorAll('[data-slot="message-scroller-item"]')).toHaveLength(2);
-    expect(container.querySelectorAll('[data-slot="message-avatar"]')).toHaveLength(1);
+    expect(
+      container.querySelectorAll('[data-slot="message-scroller-item"]'),
+    ).toHaveLength(2);
+    expect(
+      container.querySelectorAll('[data-slot="message-avatar"]'),
+    ).toHaveLength(1);
   });
 
   it("重开面板先按该轮已发布日志铺底,再续上后到的增量", async () => {
@@ -270,15 +329,13 @@ describe("一轮的渲染顺序", () => {
     await screen.findByText("执行命令完成");
     expect(screen.queryByText("磁盘满了")).toBeNull();
 
-    useAgentStore
-      .getState()
-      .applyEvent({
-        threadId: "t1",
-        runId: "r1",
-        seq: 4,
-        kind: "text_delta",
-        text: "磁盘满了",
-      } as AgentEvent);
+    useAgentStore.getState().applyEvent({
+      threadId: "t1",
+      runId: "r1",
+      seq: 4,
+      kind: "text_delta",
+      text: "磁盘满了",
+    } as AgentEvent);
 
     expect(await screen.findByText("磁盘满了")).toBeTruthy();
     expect(screen.getAllByText("磁盘满了")).toHaveLength(1);
@@ -305,15 +362,13 @@ describe("一轮的渲染顺序", () => {
     render(<AgentThread threadId="t1" />);
     await screen.findByText("磁盘满了");
 
-    useAgentStore
-      .getState()
-      .applyEvent({
-        threadId: "t1",
-        runId: "r2",
-        seq: 5,
-        kind: "text_delta",
-        text: "内存正常",
-      } as AgentEvent);
+    useAgentStore.getState().applyEvent({
+      threadId: "t1",
+      runId: "r2",
+      seq: 5,
+      kind: "text_delta",
+      text: "内存正常",
+    } as AgentEvent);
 
     expect(await screen.findByText("内存正常")).toBeTruthy();
     // 第一轮的回答来自它自己的日志,不会被第二轮的缓冲顶掉。
@@ -346,12 +401,62 @@ describe("一轮的渲染顺序", () => {
       await screen.findByText("已连续执行 20 轮还没收尾,已暂停;可以继续接着跑"),
     ).toBeTruthy();
     // 暂停不是失败:不得出现失败卡的重试入口。
-    expect(screen.queryByText("照原问题重试")).toBeNull();
+    expect(screen.queryByRole("button", { name: "照原问题重试" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "继续这一轮" }));
     await waitFor(() =>
-      expect(api.resumeAgentRun).toHaveBeenCalledWith("t1", "r1", expect.any(Function)),
+      expect(api.resumeAgentRun).toHaveBeenCalledWith(
+        "t1",
+        "r1",
+        expect.any(Function),
+      ),
     );
+  });
+
+  it("失败的一轮:说明分两层(原因与出路照常显示,原始返回降为小字),重试入口还在", async () => {
+    const failed = {
+      ...snapshot,
+      running: [],
+      runs: [
+        {
+          ...snapshot.runs[0],
+          state: "failed",
+          error: [
+            "智谱拒绝了这次请求(HTTP 429):余额不足或无可用资源包,请充值。",
+            "常见原因:这是一枚 GLM 编程套餐的密钥。",
+            '原始返回:{"error":{"code":"insufficient_quota"}}',
+            "request id: resp_1",
+          ].join("\n"),
+        },
+      ],
+    } as unknown as ThreadSnapshotDto;
+    api.getAgentThread.mockResolvedValue(failed);
+    useAgentStore.setState({
+      snapshots: { t1: null },
+      streams: {},
+      enums: {
+        protocols: [],
+        approvalDecisions: [],
+        memoryScopes: [],
+        presetCategories: [],
+        errorRawPrefix: "原始返回:",
+      },
+    });
+    render(<AgentThread threadId="t1" />);
+
+    expect(
+      await screen.findByText(/智谱拒绝了这次请求\(HTTP 429\):余额不足/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/常见原因:这是一枚 GLM 编程套餐的密钥。/),
+    ).toBeTruthy();
+    // 排查凭据降为次要小字,不与原因与出路抢眼。
+    const raw = screen.getByText(/^原始返回:/);
+    expect(raw.className).toContain("text-xs");
+    expect(raw.textContent).toContain("request id: resp_1");
+    // 失败留出路:照原问题重试;键上的字短,不盖住说明。
+    const retry = screen.getByRole("button", { name: "照原问题重试" });
+    expect(retry.textContent).toBe("重试");
   });
 });
 
@@ -371,7 +476,9 @@ describe("新对话的接入点拦截", () => {
 describe("新对话连点回归(原缺陷:连点堆出多个空对话)", () => {
   it("连点两次只发一次创建 IPC,打开的是同一个「未发送」草稿", async () => {
     // 面板打开会重拉列表:可用接入点必须从 API mock 进来,预置 state 会被覆盖。
-    api.listAgentProfiles.mockResolvedValue([{ id: "p1", enabled: true, hasKey: true }]);
+    api.listAgentProfiles.mockResolvedValue([
+      { id: "p1", enabled: true, hasKey: true, models: ["glm-5.3"] },
+    ]);
     useAgentStore.setState({ activeThreadId: null });
     api.createAgentThread.mockResolvedValue({
       id: "d1",
@@ -379,6 +486,8 @@ describe("新对话连点回归(原缺陷:连点堆出多个空对话)", () => {
       approvalMode: "read_only_auto",
       boundSessionId: null,
       profileId: "p1",
+      model: "glm-5.3",
+      contextWindow: null,
       createdAt: 3,
       updatedAt: 3,
       pinnedAt: null,
@@ -397,9 +506,12 @@ describe("新对话连点回归(原缺陷:连点堆出多个空对话)", () => {
     useUiStore.setState({ agentOpen: true });
     // 等接入点加载完成,否则第一下点击会走「去设置页」指引而不是创建。
     await waitFor(() =>
-      expect(useAgentStore.getState().profiles.some((profile) => profile.hasKey)).toBe(true),
+      expect(
+        useAgentStore.getState().profiles.some((profile) => profile.hasKey),
+      ).toBe(true),
     );
-    const button = screen.getByRole("button", { name: "新对话" });
+    // 头部的「新对话」键在文档流里排在空态里的同名按钮之前。
+    const button = screen.getAllByRole("button", { name: "新对话" })[0];
     fireEvent.click(button);
     fireEvent.click(button);
     // 第二下落在进行中的创建上:只有一次真实建线程 IPC。
@@ -423,7 +535,8 @@ describe("搜索对话入口", () => {
     // 首行:文档流里排在第二行控制键(新对话)之前。
     const newRow = screen.getByRole("button", { name: "新对话" });
     expect(
-      trigger.compareDocumentPosition(newRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+      trigger.compareDocumentPosition(newRow) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     fireEvent.click(trigger);
     expect(await screen.findByText("搜索历史对话")).toBeTruthy();

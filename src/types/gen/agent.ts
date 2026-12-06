@@ -10,6 +10,10 @@ export type ApprovalDecision = "allowed_once" | "allowed_always" | "denied";
  */
 export type MemoryScope = "global" | "connection";
 /**
+ * 内置提供商的分类(界面「选择提供商」的左侧导航;取值即导航分组)。
+ */
+export type PresetCategory = "vendor" | "platform" | "cloud" | "local";
+/**
  * Provider 协议种类。
  *
  * 取值即协议本身:OpenAI 侧只允许 Responses API(`POST /responses`),
@@ -236,7 +240,9 @@ export type TargetScope =
  * - `Running → AwaitingApproval | Completed | Failed | Cancelled | Paused`
  * - `AwaitingApproval → Running | Cancelled | Failed`(批准恢复 / 用户取消 / 应用重启被判定过期)
  *
- * `Completed`、`Cancelled`、`Paused` 为终态;`Failed` 后用户可在同线程重新发起(新 Run);
+ * `Completed`、`Failed`、`Cancelled`、`Paused` 都是终态 —— 这一轮 Run 不再变化;失败与
+ * 暂停之后用户在同线程继续,走的都是**新** Run。运行登记靠终态判断「这一轮还占不占着
+ * 对话」,所以 `Failed` 必须算终态:漏掉它,失败的运行会一直被当成进行中。
  * `Paused` 只因连续执行轮数到达上限,断点上下文随运行记录保存,继续时另起新 Run。
  */
 export type RunState = "running" | "awaiting_approval" | "completed" | "failed" | "cancelled" | "paused";
@@ -271,7 +277,7 @@ export interface AddWorkspaceRequestDto {
 /**
  * 界面候选枚举的单点来源(AGENTS.md §5:前端禁止自己抄一份取值)。
  *
- * 一次取回候选与区间,避免抽屉每次打开都发多条 IPC;审批模式档位不在这里,
+ * 一次取回候选,避免抽屉每次打开都发多条 IPC;审批模式档位不在这里,
  * 它由设置契约 `agent.approvalMode` 提供(校验与界面档位同源)。
  */
 export interface AgentEnumsDto {
@@ -280,34 +286,22 @@ export interface AgentEnumsDto {
    */
   approvalDecisions: ApprovalDecision[];
   /**
+   * 模型服务报错说明里「原始返回」一行的前缀:界面据此把排查凭据(响应体摘要、
+   * 请求 ID)排成次要小字,前面的「发生了什么 / 怎么办」按正常字号给人读。
+   */
+  errorRawPrefix: string;
+  /**
    * 共享记忆作用域。
    */
   memoryScopes: MemoryScope[];
-  profileLimits: ProfileLimitsDto;
+  /**
+   * 内置提供商的分类(「选择提供商」左侧导航的分组与顺序)。
+   */
+  presetCategories: PresetCategory[];
   /**
    * 可用协议(只有两种新协议)。
    */
   protocols: ProtocolKind[];
-}
-/**
- * 接入点表单的 token 区间,由领域常量推导,前端不抄一份数字。
- */
-export interface ProfileLimitsDto {
-  contextWindow: TokenRangeDto;
-  maxOutputTokens: TokenRangeDto;
-}
-/**
- * 一段 token 数值区间(闭区间),界面档位与前端校验同源用(AGENTS.md §5)。
- */
-export interface TokenRangeDto {
-  /**
-   * 最大值(tokens)。
-   */
-  max: number;
-  /**
-   * 最小值(tokens)。
-   */
-  min: number;
 }
 /**
  * token 用量(全部可空:provider 不上报时不伪造 0)。
@@ -473,9 +467,13 @@ export interface CreateThreadRequestDto {
    */
   boundSessionId: string | null;
   /**
-   * 模型配置 ID。
+   * 这次对话用的模型;与 `profile_id` 成对出现。
    */
-  profileId: string;
+  model: string | null;
+  /**
+   * 模型接入点 ID;与 `model` 成对出现。两者都不传 = 用默认模型。
+   */
+  profileId: string | null;
   /**
    * 标题(可空,默认"新对话")。
    */
@@ -484,6 +482,19 @@ export interface CreateThreadRequestDto {
    * 绑定的本机工作区;不传/null = 后端取最近使用的工作区,空字符串 = 显式不绑定。
    */
   workspaceId: string | null;
+}
+/**
+ * 生效的默认模型(新对话用它起步)。
+ */
+export interface DefaultModelDto {
+  /**
+   * 模型名。
+   */
+  model: string;
+  /**
+   * 模型接入点 ID。
+   */
+  profileId: string;
 }
 /**
  * 退订请求。
@@ -515,15 +526,6 @@ export interface ListModelsRequestDto {
    */
   id: string | null;
   protocol: ProtocolKind;
-}
-/**
- * 查模型目录里的窗口事实(接入点表单自动带出用)。
- */
-export interface LookupModelRequestDto {
-  /**
-   * 模型名(与接入点里填的一致)。
-   */
-  model: string;
 }
 /**
  * 共享记忆条目。
@@ -566,27 +568,6 @@ export interface MessageDto {
   role: MessageRole;
 }
 /**
- * 模型目录返回的事实;字段为空表示目录没有这条记录,界面如实留空。
- */
-export interface ModelWindowDto {
-  /**
-   * 一次请求能读写的最大 tokens。
-   */
-  contextWindow: number | null;
-  /**
-   * 目录里的可读名。
-   */
-  displayName: string;
-  /**
-   * 目录里有没有这条模型(没有时上面两项必为空)。
-   */
-  known: boolean;
-  /**
-   * 单次回复的最大 tokens。
-   */
-  maxOutputTokens: number | null;
-}
-/**
  * 协议探测结果。
  */
 export interface ProbeDto {
@@ -604,21 +585,13 @@ export interface ProbeDto {
   usage: AgentUsage | null;
 }
 /**
- * 模型配置(不含密钥,只说明有没有)。
+ * 模型接入点(不含密钥,只说明有没有)。
  */
 export interface ProfileDto {
   /**
-   * 自定义端点。
+   * 自定义端点;null = 官方默认地址。
    */
   baseUrl: string | null;
-  /**
-   * 用户手填的上下文窗口覆盖(tokens);`None` = 用模型目录的值。
-   */
-  contextWindow: number | null;
-  /**
-   * 实际生效的上下文窗口:覆盖优先,否则目录值;两处都没有则 `None`(界面如实说"窗口未知")。
-   */
-  effectiveContextWindow: number | null;
   /**
    * 是否启用。
    */
@@ -636,52 +609,98 @@ export interface ProfileDto {
    */
   label: string;
   /**
-   * 用户手填的单次回复上限覆盖(tokens)。
+   * 这个接入点上启用的模型(对话在输入框右下角按这份列表切换)。
    */
-  maxOutputTokens: number | null;
-  /**
-   * 模型名。
-   */
-  model: string;
+  models: string[];
   protocol: ProtocolKind;
   /**
    * 协议是否已确认。
    */
   responsesVerified: boolean;
-  /**
-   * 窗口来源:目录里那条模型的可读名;`None` = 目录没有这个模型。
-   */
-  windowSource: string | null;
 }
 /**
- * 内置提供商预设(界面「选择提供商」列表;端点事实来自各家官方文档)。
+ * 内置提供商里一种 API 格式的落点(界面据此预填地址、推荐模型与「能否拉模型列表」)。
  */
-export interface ProviderPresetDto {
+export interface ProviderEndpointDto {
   /**
    * 接入点地址;`None` = 官方默认。
    */
   baseUrl: string | null;
   /**
-   * 推荐的默认模型;`None` = 由用户从列表里挑。
+   * 推荐模型(预选进模型列表;拉不到远端列表时的现成选项)。
    */
-  defaultModel: string | null;
+  models: string[];
   /**
-   * 稳定标识(前端选中态;不落库)。
+   * 模型列表接口的完整地址;`None` = 这家不提供列表接口。
+   */
+  modelsUrl: string | null;
+}
+/**
+ * 一家提供商(界面「选择提供商」里的一张卡片)。
+ */
+export interface ProviderFamilyDto {
+  /**
+   * 搜索别名(小写、空格分隔)。
+   */
+  aliases: string;
+  /**
+   * 获取 API 密钥的页面;本地服务没有时为空串。
+   */
+  apiKeyUrl: string;
+  category: PresetCategory;
+  /**
+   * 稳定标识。
    */
   id: string;
+  /**
+   * 密钥说明(入口处就要讲清楚的事);没有为 `None`。
+   */
+  keyHint: string | null;
   /**
    * 中文显示名。
    */
   label: string;
   /**
-   * 获取模型列表的完整端点。
+   * 版本(套餐 × 地区)。
    */
-  modelsUrl: string;
-  protocol: ProtocolKind;
+  versions: ProviderVersionDto[];
   /**
-   * 获取 API 密钥的官方页面。
+   * 官网。
    */
   website: string;
+}
+/**
+ * 某家提供商的一个版本(套餐 × 地区)。
+ */
+export interface ProviderVersionDto {
+  /**
+   * Anthropic Messages 格式的落点;`None` = 这家不提供该格式。
+   */
+  anthropic: ProviderEndpointDto | null;
+  /**
+   * 这个版本的密钥页面(与厂商行不同时才有)。
+   */
+  apiKeyUrl: string | null;
+  /**
+   * 稳定标识。
+   */
+  id: string;
+  /**
+   * 套餐名;空串表示不分套餐。
+   */
+  plan: string;
+  /**
+   * 地区名;空串表示不分地区。
+   */
+  region: string;
+  /**
+   * OpenAI Responses 格式的落点;`None` = 这家不提供该格式。
+   */
+  responses: ProviderEndpointDto | null;
+  /**
+   * 这个版本的官网(与厂商行不同时才有)。
+   */
+  website: string | null;
 }
 /**
  * 远端模型列表里的一条。
@@ -817,6 +836,19 @@ export interface SendMessageRequestDto {
   threadId: string;
 }
 /**
+ * 设置默认模型请求。
+ */
+export interface SetDefaultModelRequestDto {
+  /**
+   * 模型名(必须在该接入点的启用列表里)。
+   */
+  model: string;
+  /**
+   * 模型接入点 ID。
+   */
+  profileId: string;
+}
+/**
  * 测试接入点请求:直接对表单当前值探测,不落库。
  *
  * 探测是「未验证自定义端点」变成「已验证」的唯一途径;若先落库再探测,
@@ -865,6 +897,11 @@ export interface ThreadDto {
    */
   boundSessionId: string | null;
   /**
+   * 对话所用模型的上下文窗口(tokens),由模型目录带出;目录没有这个模型时为 null
+   * (界面如实说"窗口未知",不拿猜的数当分母)。
+   */
+  contextWindow: number | null;
+  /**
    * 创建时间。
    */
   createdAt: number;
@@ -874,11 +911,15 @@ export interface ThreadDto {
   id: string;
   lifecycle: ThreadLifecycle;
   /**
+   * 这个对话用的模型(该接入点启用列表里的一项;输入框右下角可随时切换)。
+   */
+  model: string;
+  /**
    * 置顶时间(`None` = 未置顶;列表置顶在前、按置顶时间倒序)。
    */
   pinnedAt: number | null;
   /**
-   * 模型配置 ID。
+   * 模型接入点 ID。
    */
   profileId: string;
   /**
@@ -942,11 +983,15 @@ export interface UpdateThreadRequestDto {
    */
   boundSessionId: string | null;
   /**
+   * 这次对话改用的模型;与 `profile_id` 成对传入。
+   */
+  model: string | null;
+  /**
    * 置顶(`true` = 置顶,`false` = 取消置顶);不传不改。
    */
   pinned: boolean | null;
   /**
-   * 模型配置 ID。
+   * 模型接入点 ID;与 `model` 成对传入才换模型。
    */
   profileId: string | null;
   /**
@@ -985,7 +1030,7 @@ export interface UpsertMemoryRequestDto {
   scope: MemoryScope;
 }
 /**
- * 保存模型配置请求。
+ * 保存模型接入点请求。
  */
 export interface UpsertProfileRequestDto {
   /**
@@ -993,13 +1038,9 @@ export interface UpsertProfileRequestDto {
    */
   apiKey: string | null;
   /**
-   * 自定义端点。
+   * 自定义端点;预设端点也按地址原样传入(后端据此判定「命中预设 = 协议已确认」)。
    */
   baseUrl: string | null;
-  /**
-   * 上下文窗口覆盖(tokens);不传 = 用模型目录的值。
-   */
-  contextWindow: number | null;
   /**
    * 是否启用。
    */
@@ -1013,13 +1054,9 @@ export interface UpsertProfileRequestDto {
    */
   label: string;
   /**
-   * 单次回复上限覆盖(tokens);不传 = 用模型目录的值。
+   * 这个接入点上启用的模型(至少一个;应用层去重、去空白)。
    */
-  maxOutputTokens: number | null;
-  /**
-   * 模型名。
-   */
-  model: string;
+  models: string[];
   protocol: ProtocolKind;
   /**
    * 是否已确认支持要求的协议。

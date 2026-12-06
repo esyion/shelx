@@ -247,18 +247,19 @@ export const listAgentAudit = agentApi.listAgentAudit;
 export const listAgentProfiles = agentApi.listAgentProfiles;
 /** 保存模型接入点。 */
 export const upsertAgentProfile = agentApi.upsertAgentProfile;
-
-/** 查模型目录里该模型的上下文窗口事实(接入点表单自动带出)。 */
-export const lookupAgentModel = agentApi.lookupAgentModel;
+/** 生效的默认模型(没设过或已失效时为第一个可用的)。 */
+export const getDefaultModel = agentApi.getDefaultModel;
+/** 设置默认模型。 */
+export const setDefaultModel = agentApi.setDefaultModel;
 /** 删除模型接入点。 */
 export const deleteAgentProfile = agentApi.deleteAgentProfile;
 /** 测试接入点协议。 */
 export const testAgentProfile = agentApi.testAgentProfile;
 /** 解析目标主机集合。 */
 export const resolveAgentTargets = agentApi.resolveAgentTargets;
-/** 记忆作用域候选(取值来自后端枚举)。 */
+/** 界面候选枚举(协议、批准决策、记忆作用域、提供商分类;取值来自后端枚举)。 */
 export const listAgentEnums = agentApi.listAgentEnums;
-/** 内置提供商预设列表(端点事实来自官方文档;不落库)。 */
+/** 内置提供商(厂商一家一行,套餐 × 地区是版本;不落库)。 */
 export const listProviderPresets = agentApi.listProviderPresets;
 /** 拉取远端模型列表(对表单当前值发起,不落库)。 */
 export const listProfileModels = agentApi.listProfileModels;

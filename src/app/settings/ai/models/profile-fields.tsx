@@ -1,298 +1,316 @@
 /**
- * 接入点表单的字段区(第 2 步的表单体):名称、模型选择、token 覆盖、
- * 密钥、自定义协议/地址与启停。字段级错误就地显示;zod 文案与保存按钮
- * 的禁用原因同出一处 schema。预设态隐藏协议与地址(已由预设带出),
- * 自定义态才显示并保留「测试并确认协议」前置。
+ * 「新增 / 编辑接入点」弹窗里的表单字段(第 3 步):提供商条、套餐 / 地区切换、
+ * 名称、密钥、请求地址、模型与启用开关。密钥只写不回显。
+ *
+ * 字段全是受控输入:草稿由父组件持有,这里只读与改写,不做任何 IPC。
  */
 "use client";
 
-import { Controller, type UseFormReturn } from "react-hook-form";
 import { ExternalLink } from "lucide-react";
-import type { ProtocolKind, RemoteModelDto } from "@/types";
-import { Badge } from "@/components/ui/badge";
+import type { ProviderFamilyDto, ProviderVersionDto } from "@/types";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import {
   Field,
-  FieldContent,
   FieldDescription,
   FieldError,
-  FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
-import { PROTOCOL_DISPLAY } from "@/lib/agent-events";
-import { formatTokens, type ProfileFormValues } from "./profile-draft";
-import { ModelPicker } from "./model-picker";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { openExternalUrl } from "@/app/api";
+import type { RemoteModelDto } from "@/types";
+import { ModelListEditor } from "./model-list-editor";
+import {
+  applyVersion,
+  type ProfileDraft,
+  versionName,
+  versionsOf,
+} from "./profile-draft";
 
-/** 字段区属性(全部由 `ProfileForm` 推导后传入)。 */
-export type ProfileFieldsProps = {
-  /** react-hook-form 句柄。 */
-  form: UseFormReturn<ProfileFormValues>;
-  /** 行内校验错误文案取值函数。 */
-  issueMessage: (path: string) => string | undefined;
-  /** 是否已提交过(控制行内错误的首显时机)。 */
-  submitted: boolean;
-  /** 自定义模式(非内置预设)。 */
-  isCustom: boolean;
-  /** 命中的内置预设(自定义为 null)。 */
-  presetBaseUrl: string | null;
-  /** 预设密钥页(「获取密钥」链接)。 */
-  presetWebsite: string | null;
-  /** 协议候选(后端枚举)。 */
-  protocols: ProtocolKind[];
-  /** 自定义 Responses 地址是否仍需探测。 */
-  needsProbe: boolean;
-  /** 自定义地址是否已确认支持协议。 */
-  verified: boolean;
-  /** 模型目录事实(窗口提示与占位)。 */
-  catalog: { contextWindow: number | null; maxOutputTokens: number | null } | null;
-  /** 窗口提示文案。 */
-  windowHint: string;
-  /** 已拉到的模型列表;null = 还没拉过。 */
-  models: RemoteModelDto[] | null;
-  /** 模型列表拉取失败原因。 */
-  modelsError: string | null;
-  /** 列表拉取进行中。 */
-  fetchingModels: boolean;
-  /** 「获取列表」的前置说明;null = 可用。 */
-  fetchBlockReason: string | null;
-  /** 拉取模型列表。 */
-  onFetchModels: () => void;
-  /** 密钥占位文案(编辑态提示可留空)。 */
-  apiKeyPlaceholder: string;
+/** 字段级错误(没有键 = 该字段无错)。 */
+export type ProfileFormErrors = {
+  label?: string;
+  apiKey?: string;
+  models?: string;
 };
 
-/** 渲染表单的全部字段(不含标题、预设条与页脚)。 */
+/** 表单字段的属性。 */
+export type ProfileFieldsProps = {
+  draft: ProfileDraft;
+  /** 改写草稿的局部字段。 */
+  onPatch: (patch: Partial<ProfileDraft>) => void;
+  /** 回到「选择提供商」(预设条上的「更换」)。 */
+  onReplace: () => void;
+  /** 选中的提供商(自定义时为 `null`)。 */
+  family: ProviderFamilyDto | null;
+  /** 选中的版本(自定义时为 `null`)。 */
+  version: ProviderVersionDto | null;
+  /** 是否提交过(提交后才显示字段级错误)。 */
+  submitted: boolean;
+  /** 是否收起提供商的密钥提示(错误说明里已经写了同一段话时用)。 */
+  hintHidden?: boolean;
+  errors: ProfileFormErrors;
+  /** 模型字段所需的列表状态与动作。 */
+  models: {
+    recommended: string[];
+    canList: boolean;
+    remote: RemoteModelDto[] | null;
+    onFetch: () => void;
+    fetching: boolean;
+    fetchError: string | null;
+    fetchBlockedReason: string | null;
+  };
+};
+
+/** 取某维度的取值列表(去重保序;不分该维度时为空)。 */
+function dimensionOf(
+  versions: ProviderVersionDto[],
+  key: "plan" | "region",
+): string[] {
+  const values = versions.map((version) => version[key]).filter(Boolean);
+  return values.filter((value, index) => values.indexOf(value) === index);
+}
+
+/** 渲染第 3 步的表单字段。 */
 export function ProfileFields({
-  form,
-  issueMessage,
+  draft,
+  onPatch,
+  onReplace,
+  family,
+  version,
   submitted,
-  isCustom,
-  presetBaseUrl,
-  presetWebsite,
-  protocols,
-  needsProbe,
-  verified,
-  catalog,
-  windowHint,
+  errors,
   models,
-  modelsError,
-  fetchingModels,
-  fetchBlockReason,
-  onFetchModels,
-  apiKeyPlaceholder,
+  hintHidden = false,
 }: ProfileFieldsProps) {
-  const { control } = form;
-  const values = form.watch();
+  const versions = family ? versionsOf(family, draft.protocol) : [];
+  const plans = dimensionOf(versions, "plan");
+  const regions = dimensionOf(versions, "region");
+
+  /** 套餐 / 地区切换:换一个维度时尽量保住另一个维度当前的选择。 */
+  function switchVersion(key: "plan" | "region", value: string): void {
+    if (!family) return;
+    const other: "plan" | "region" = key === "plan" ? "region" : "plan";
+    const next =
+      versions.find(
+        (item) =>
+          item[key] === value && item[other] === (version?.[other] ?? ""),
+      ) ?? versions.find((item) => item[key] === value);
+    if (!next || next.id === draft.versionId) return;
+    const applied = applyVersion(draft, family, next, version ?? undefined);
+    onPatch({
+      versionId: applied.versionId,
+      label: applied.label,
+      baseUrl: applied.baseUrl,
+      models: applied.models,
+    });
+  }
+
+  const keyPage = version?.apiKeyUrl ?? family?.apiKeyUrl ?? "";
+  const hint = family?.keyHint ?? null;
 
   return (
-    <FieldGroup className="gap-4">
-      <Controller
-        name="label"
-        control={control}
-        render={({ field, fieldState }) => (
-          <Field>
-            <FieldLabel htmlFor="profile-label">名称</FieldLabel>
-            <Input
-              {...field}
-              id="profile-label"
-              aria-invalid={Boolean(issueMessage("label"))}
-              placeholder={presetBaseUrl ?? "例如「公司网关」"}
-              autoComplete="off"
-            />
-            {(fieldState.isDirty || submitted) && (
-              <FieldError>{issueMessage("label")}</FieldError>
-            )}
-          </Field>
-        )}
-      />
+    <div className="flex flex-col gap-4">
+      {/* 预设条(cc-switch 同款):名称 + 版本 + 端点 + 「更换」 */}
+      <div className="flex items-center gap-3 rounded-lg border bg-muted/40 px-3 py-2.5">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background text-sm font-semibold">
+          {family ? family.label.slice(0, 1) : "自"}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-medium">
+            {family ? family.label : "自定义配置"}
+          </div>
+          <div className="truncate text-xs text-muted-foreground">
+            {[
+              version ? versionName(version) : "",
+              draft.baseUrl.trim() || "官方地址",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+        </div>
+        <Button type="button" variant="ghost" size="sm" onClick={onReplace}>
+          更换
+        </Button>
+      </div>
 
-      {isCustom && (
-        <Controller
-          name="protocol"
-          control={control}
-          render={({ field }) => (
-            <Field>
-              <FieldLabel htmlFor="profile-protocol">协议</FieldLabel>
-              <NativeSelect
-                id="profile-protocol"
-                value={field.value}
-                onChange={(event) =>
-                  field.onChange(event.target.value as ProtocolKind)
-                }
-                onBlur={field.onBlur}
-                name={field.name}
+      {(plans.length > 1 || regions.length > 1) && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          {plans.length > 1 && (
+            <Field orientation="horizontal" className="w-auto items-center">
+              <FieldLabel className="w-auto text-muted-foreground">
+                套餐
+              </FieldLabel>
+              <ToggleGroup
+                variant="outline"
+                size="sm"
+                aria-label="套餐"
+                className="flex-wrap"
+                value={plans.filter((plan) => plan === version?.plan)}
+                onValueChange={(value) => {
+                  if (value[0]) switchVersion("plan", String(value[0]));
+                }}
               >
-                {protocols.map((protocol) => (
-                  <NativeSelectOption key={protocol} value={protocol}>
-                    {PROTOCOL_DISPLAY[protocol].label}
-                  </NativeSelectOption>
+                {plans.map((plan) => (
+                  <ToggleGroupItem
+                    key={plan}
+                    value={plan}
+                    className="px-2.5 text-xs"
+                  >
+                    {plan}
+                  </ToggleGroupItem>
                 ))}
-              </NativeSelect>
-              <FieldDescription>只支持这两种新协议,旧协议没有选项。</FieldDescription>
+              </ToggleGroup>
             </Field>
           )}
-        />
+          {regions.length > 1 && (
+            <Field orientation="horizontal" className="w-auto items-center">
+              <FieldLabel className="w-auto text-muted-foreground">
+                地区
+              </FieldLabel>
+              <ToggleGroup
+                variant="outline"
+                size="sm"
+                aria-label="地区"
+                value={regions.filter((region) => region === version?.region)}
+                onValueChange={(value) => {
+                  if (value[0]) switchVersion("region", String(value[0]));
+                }}
+              >
+                {regions.map((region) => (
+                  <ToggleGroupItem
+                    key={region}
+                    value={region}
+                    className="px-2.5 text-xs"
+                  >
+                    {region}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </Field>
+          )}
+        </div>
       )}
 
-      <Controller
-        name="model"
-        control={control}
-        render={({ field, fieldState }) => (
-          <Field>
-            <FieldLabel>模型名</FieldLabel>
-            <ModelPicker
-              value={field.value}
-              onChange={field.onChange}
-              models={models}
-              onFetch={onFetchModels}
-              fetching={fetchingModels}
-              error={modelsError}
-              fetchDisabled={Boolean(fetchBlockReason)}
-              invalid={Boolean(issueMessage("model"))}
-            />
-            {(fieldState.isDirty || submitted) && issueMessage("model") && (
-              <FieldError>{issueMessage("model")}</FieldError>
-            )}
-            <FieldDescription>
-              {fetchBlockReason ?? "获取列表后下拉选择;列表里没有的也可以手填。"}
-            </FieldDescription>
-          </Field>
-        )}
-      />
+      {hint && !hintHidden && (
+        <Alert>
+          <AlertDescription className="text-xs leading-relaxed">
+            {hint}
+          </AlertDescription>
+        </Alert>
+      )}
 
-      <Controller
-        name="contextWindow"
-        control={control}
-        render={({ field, fieldState }) => (
-          <Field>
-            <FieldLabel htmlFor="profile-window">上下文窗口</FieldLabel>
-            <Input
-              {...field}
-              id="profile-window"
-              inputMode="numeric"
-              aria-invalid={Boolean(issueMessage("contextWindow"))}
-              placeholder={
-                catalog?.contextWindow
-                  ? formatTokens(catalog.contextWindow)
-                  : "例如 1,000,000"
-              }
-            />
-            <FieldDescription>{windowHint}</FieldDescription>
-            {(fieldState.isDirty || submitted) && (
-              <FieldError>{issueMessage("contextWindow")}</FieldError>
-            )}
-          </Field>
-        )}
-      />
+      <Field data-invalid={submitted && errors.label ? true : undefined}>
+        <FieldLabel htmlFor="profile-label">名称</FieldLabel>
+        <Input
+          id="profile-label"
+          value={draft.label}
+          onChange={(event) => onPatch({ label: event.target.value })}
+          placeholder="给这个接入点起个名字"
+          autoComplete="off"
+        />
+        {submitted && errors.label && <FieldError>{errors.label}</FieldError>}
+      </Field>
 
-      <Controller
-        name="maxOutputTokens"
-        control={control}
-        render={({ field, fieldState }) => (
-          <Field>
-            <FieldLabel htmlFor="profile-output">单次回复上限</FieldLabel>
+      {family?.category === "local" ? (
+        <Field>
+          <FieldLabel>API 密钥</FieldLabel>
+          <FieldDescription>
+            本机服务不需要密钥,直接勾选模型即可。
+          </FieldDescription>
+        </Field>
+      ) : (
+        <Field data-invalid={submitted && errors.apiKey ? true : undefined}>
+          <FieldLabel htmlFor="profile-key">API 密钥</FieldLabel>
+          <div className="flex w-full items-center gap-2">
             <Input
-              {...field}
-              id="profile-output"
-              inputMode="numeric"
-              aria-invalid={Boolean(issueMessage("maxOutputTokens"))}
-              placeholder={
-                catalog?.maxOutputTokens
-                  ? formatTokens(catalog.maxOutputTokens)
-                  : "例如 8,192"
-              }
-            />
-            <FieldDescription>模型一次回复最多写多少 tokens;留空用目录值。</FieldDescription>
-            {(fieldState.isDirty || submitted) && (
-              <FieldError>{issueMessage("maxOutputTokens")}</FieldError>
-            )}
-          </Field>
-        )}
-      />
-
-      <Controller
-        name="apiKey"
-        control={control}
-        render={({ field }) => (
-          <Field>
-            <FieldLabel htmlFor="profile-key">API 密钥</FieldLabel>
-            <Input
-              {...field}
               id="profile-key"
               type="password"
-              placeholder={apiKeyPlaceholder}
-              autoComplete="new-password"
+              value={draft.apiKey}
+              onChange={(event) => onPatch({ apiKey: event.target.value })}
+              placeholder={
+                draft.id
+                  ? "留空表示不改动已保存的密钥"
+                  : "粘贴提供商给的 API 密钥"
+              }
+              autoComplete="off"
+              spellCheck={false}
+              className="w-auto flex-1"
             />
-            <FieldDescription className="flex items-center gap-1">
-              <span>密钥只存系统安全存储,不会写进日志、备份或同步到别处。</span>
-              {presetWebsite && (
-                <a
-                  href={presetWebsite}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 text-primary underline-offset-2 hover:underline"
-                >
-                  获取密钥
-                  <ExternalLink className="size-3" />
-                </a>
-              )}
-            </FieldDescription>
-          </Field>
-        )}
-      />
-
-      {isCustom && (
-        <Controller
-          name="baseUrl"
-          control={control}
-          render={({ field }) => (
-            <Field>
-              <FieldLabel htmlFor="profile-base-url">自建接入点地址</FieldLabel>
-              <Input
-                {...field}
-                id="profile-base-url"
-                aria-invalid={Boolean(issueMessage("baseUrl"))}
-                placeholder="留空用官方地址"
-                autoComplete="off"
-              />
-              <FieldDescription>
-                Anthropic 端点以 /anthropic 类前缀结尾,OpenAI 端点以 /v1 结尾。
-              </FieldDescription>
-              {values.protocol === "openai_responses" &&
-                values.baseUrl.trim().length > 0 && (
-                  <FieldDescription className="flex items-center gap-2">
-                    <Badge variant={verified ? "secondary" : "outline"}>
-                      {verified ? "已通过测试" : "未确认"}
-                    </Badge>
-                    {verified ? "自建端点已确认支持 Responses,可以保存。" : null}
-                  </FieldDescription>
-                )}
-              {needsProbe && <FieldError>{issueMessage("baseUrl")}</FieldError>}
-            </Field>
+            {keyPage && (
+              <Button
+                type="button"
+                variant="outline"
+                className="shrink-0"
+                onClick={() => void openExternalUrl(keyPage)}
+              >
+                <ExternalLink data-icon="inline-start" />
+                获取 API 密钥
+              </Button>
+            )}
+          </div>
+          {submitted && errors.apiKey && (
+            <FieldError>{errors.apiKey}</FieldError>
           )}
-        />
+        </Field>
       )}
 
-      <Controller
-        name="enabled"
-        control={control}
-        render={({ field }) => (
-          <Field orientation="horizontal">
-            <FieldContent>
-              <FieldLabel htmlFor="profile-enabled">启用该接入点</FieldLabel>
-              <FieldDescription>停用后对话里选不到这个接入点。</FieldDescription>
-            </FieldContent>
-            <Switch
-              id="profile-enabled"
-              name={field.name}
-              checked={field.value}
-              onCheckedChange={field.onChange}
-            />
-          </Field>
-        )}
+      <Field>
+        <FieldLabel htmlFor="profile-url">请求地址</FieldLabel>
+        <Input
+          id="profile-url"
+          value={draft.baseUrl}
+          onChange={(event) =>
+            // 改了地址就不是原先确认过的那个端点了:自定义 Responses 地址要重新测试。
+            onPatch({ baseUrl: event.target.value, responsesVerified: false })
+          }
+          placeholder="留空使用官方默认地址"
+          autoComplete="off"
+          inputMode="url"
+          spellCheck={false}
+        />
+        <FieldDescription>
+          {family?.category === "local"
+            ? "本机服务的地址;换成别的机器时改这里。"
+            : family
+              ? "已按提供商填好;只有走自建网关时才需要改。"
+              : draft.protocol === "openai_responses"
+                ? "填到版本号这一级,一般以 /v1 结尾;程序会在后面拼接 /responses。"
+                : "填服务商文档给出的地址前缀;程序会在后面拼接 /v1/messages。"}
+        </FieldDescription>
+      </Field>
+
+      <ModelListEditor
+        value={draft.models}
+        onChange={(next) => onPatch({ models: next })}
+        recommended={models.recommended}
+        canList={models.canList}
+        remote={models.remote}
+        onFetch={models.onFetch}
+        fetching={models.fetching}
+        fetchError={models.fetchError}
+        fetchBlockedReason={models.fetchBlockedReason}
+        invalid={submitted ? (errors.models ?? null) : null}
       />
-    </FieldGroup>
+
+      <Field orientation="horizontal">
+        <Switch
+          id="profile-enabled"
+          checked={draft.enabled}
+          onCheckedChange={(checked) => onPatch({ enabled: Boolean(checked) })}
+        />
+        <FieldLabel
+          htmlFor="profile-enabled"
+          className="w-auto shrink-0 whitespace-nowrap"
+        >
+          启用这个接入点
+        </FieldLabel>
+        <FieldDescription className="w-full">
+          停用后对话里选不到它,已保存的密钥与模型都保留。
+        </FieldDescription>
+      </Field>
+    </div>
   );
 }

@@ -28,8 +28,10 @@ pub struct ThreadDto {
     pub id: String,
     /// 标题。
     pub title: String,
-    /// 模型配置 ID。
+    /// 模型接入点 ID。
     pub profile_id: String,
+    /// 这个对话用的模型(该接入点启用列表里的一项;输入框右下角可随时切换)。
+    pub model: String,
     /// 审批档位。
     pub approval_mode: ApprovalMode,
     /// 手动绑定的会话 ID。
@@ -46,15 +48,21 @@ pub struct ThreadDto {
     pub archived_at: Option<Millis>,
     /// 生命周期:未发送 / 对话 / 已归档。
     pub lifecycle: ThreadLifecycle,
+    /// 对话所用模型的上下文窗口(tokens),由模型目录带出;目录没有这个模型时为 null
+    /// (界面如实说"窗口未知",不拿猜的数当分母)。
+    pub context_window: Option<u32>,
 }
 
 impl From<ThreadRecord> for ThreadDto {
-    /// 领域记录 → DTO。
+    /// 领域记录 → DTO(顺带从随包模型目录带出这个模型的窗口;纯内存查表,不做 I/O)。
     fn from(value: ThreadRecord) -> Self {
+        let context_window = crate::infrastructure::agent::lookup_window(&value.model)
+            .and_then(|facts| facts.context_window);
         Self {
             id: value.id,
             title: value.title,
             profile_id: value.profile_id,
+            model: value.model,
             approval_mode: value.approval,
             bound_session_id: value.bound_session_id,
             workspace_id: value.workspace_id,
@@ -63,6 +71,7 @@ impl From<ThreadRecord> for ThreadDto {
             pinned_at: value.pinned_at,
             archived_at: value.archived_at,
             lifecycle: value.lifecycle,
+            context_window,
         }
     }
 }
@@ -290,7 +299,7 @@ impl From<crate::application::agent::ThreadSnapshot> for ThreadSnapshotDto {
     }
 }
 
-/// 模型配置(不含密钥,只说明有没有)。
+/// 模型接入点(不含密钥,只说明有没有)。
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileDto {
@@ -298,11 +307,9 @@ pub struct ProfileDto {
     pub id: String,
     /// 名称。
     pub label: String,
-    /// 协议。
+    /// 协议(API 格式)。
     pub protocol: ProtocolKind,
-    /// 模型名。
-    pub model: String,
-    /// 自定义端点。
+    /// 自定义端点;null = 官方默认地址。
     pub base_url: Option<String>,
     /// 协议是否已确认。
     pub responses_verified: bool,
@@ -310,42 +317,23 @@ pub struct ProfileDto {
     pub enabled: bool,
     /// 是否已保存密钥(永不回显密钥本体)。
     pub has_key: bool,
-    /// 用户手填的上下文窗口覆盖(tokens);`None` = 用模型目录的值。
-    pub context_window: Option<u32>,
-    /// 用户手填的单次回复上限覆盖(tokens)。
-    pub max_output_tokens: Option<u32>,
-    /// 实际生效的上下文窗口:覆盖优先,否则目录值;两处都没有则 `None`(界面如实说"窗口未知")。
-    pub effective_context_window: Option<u32>,
-    /// 窗口来源:目录里那条模型的可读名;`None` = 目录没有这个模型。
-    pub window_source: Option<String>,
+    /// 这个接入点上启用的模型(对话在输入框右下角按这份列表切换)。
+    pub models: Vec<String>,
 }
 
 impl ProfileDto {
-    /// 由存储记录、"是否已有密钥"与目录里该模型的事实构造。
-    ///
-    /// `catalog` 为 `None` 表示目录查不到这条模型 —— 此时只有用户手填的覆盖能给出窗口。
+    /// 由存储记录与「是否已有密钥」构造。
     #[must_use]
-    pub fn new(
-        record: ProfileRecord,
-        has_key: bool,
-        catalog: Option<crate::domain::agent::ModelWindow>,
-    ) -> Self {
-        let effective_context_window = record
-            .context_window
-            .or(catalog.as_ref().and_then(|f| f.context_window));
+    pub fn new(record: ProfileRecord, has_key: bool) -> Self {
         Self {
             id: record.id,
             label: record.label,
             protocol: record.protocol,
-            model: record.model,
             base_url: record.base_url,
             responses_verified: record.responses_verified,
             enabled: record.enabled,
             has_key,
-            context_window: record.context_window,
-            max_output_tokens: record.max_output_tokens,
-            effective_context_window,
-            window_source: catalog.map(|facts| facts.display_name),
+            models: record.models,
         }
     }
 }
@@ -396,41 +384,9 @@ pub struct SendAcceptedDto {
     pub subscription_id: String,
 }
 
-/// 一段 token 数值区间(闭区间),界面档位与前端校验同源用(AGENTS.md §5)。
-#[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct TokenRangeDto {
-    /// 最小值(tokens)。
-    pub min: u32,
-    /// 最大值(tokens)。
-    pub max: u32,
-}
-
-/// 接入点表单的 token 区间,由领域常量推导,前端不抄一份数字。
-#[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProfileLimitsDto {
-    /// 上下文窗口允许区间。
-    pub context_window: TokenRangeDto,
-    /// 单次回复上限允许区间(上界与窗口一致;另须小于窗口,规则在领域层)。
-    pub max_output_tokens: TokenRangeDto,
-}
-
-impl ProfileLimitsDto {
-    /// 由领域层 [`crate::domain::agent::CONTEXT_WINDOW_RANGE`] 推导:
-    /// 窗口与回复上限共用同一个上界,回复上限下界是 1。
-    pub fn from_domain() -> Self {
-        let (min, max) = crate::domain::agent::CONTEXT_WINDOW_RANGE;
-        Self {
-            context_window: TokenRangeDto { min, max },
-            max_output_tokens: TokenRangeDto { min: 1, max },
-        }
-    }
-}
-
 /// 界面候选枚举的单点来源(AGENTS.md §5:前端禁止自己抄一份取值)。
 ///
-/// 一次取回候选与区间,避免抽屉每次打开都发多条 IPC;审批模式档位不在这里,
+/// 一次取回候选,避免抽屉每次打开都发多条 IPC;审批模式档位不在这里,
 /// 它由设置契约 `agent.approvalMode` 提供(校验与界面档位同源)。
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -441,8 +397,11 @@ pub struct AgentEnumsDto {
     pub approval_decisions: Vec<ApprovalDecision>,
     /// 共享记忆作用域。
     pub memory_scopes: Vec<MemoryScope>,
-    /// 接入点表单的 token 区间(上下文窗口 / 单次回复上限)。
-    pub profile_limits: ProfileLimitsDto,
+    /// 内置提供商的分类(「选择提供商」左侧导航的分组与顺序)。
+    pub preset_categories: Vec<crate::domain::agent::PresetCategory>,
+    /// 模型服务报错说明里「原始返回」一行的前缀:界面据此把排查凭据(响应体摘要、
+    /// 请求 ID)排成次要小字,前面的「发生了什么 / 怎么办」按正常字号给人读。
+    pub error_raw_prefix: String,
 }
 
 /// 协议探测结果。
@@ -487,8 +446,12 @@ pub struct CreateThreadRequestDto {
     /// 标题(可空,默认"新对话")。
     #[serde(default)]
     pub title: String,
-    /// 模型配置 ID。
-    pub profile_id: String,
+    /// 模型接入点 ID;与 `model` 成对出现。两者都不传 = 用默认模型。
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    /// 这次对话用的模型;与 `profile_id` 成对出现。
+    #[serde(default)]
+    pub model: Option<String>,
     /// 审批档位(不传用设置里的默认档)。
     #[serde(default)]
     pub approval_mode: Option<ApprovalMode>,
@@ -518,9 +481,12 @@ pub struct UpdateThreadRequestDto {
     /// 绑定的本机工作区;传空字符串表示解绑,不传不改。
     #[serde(default)]
     pub workspace_id: Option<String>,
-    /// 模型配置 ID。
+    /// 模型接入点 ID;与 `model` 成对传入才换模型。
     #[serde(default)]
     pub profile_id: Option<String>,
+    /// 这次对话改用的模型;与 `profile_id` 成对传入。
+    #[serde(default)]
+    pub model: Option<String>,
     /// 置顶(`true` = 置顶,`false` = 取消置顶);不传不改。
     #[serde(default)]
     pub pinned: Option<bool>,
@@ -587,7 +553,7 @@ pub struct RespondApprovalRequestDto {
     pub decisions: Vec<ApprovalDecisionDto>,
 }
 
-/// 保存模型配置请求。
+/// 保存模型接入点请求。
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpsertProfileRequestDto {
@@ -596,11 +562,9 @@ pub struct UpsertProfileRequestDto {
     pub id: Option<String>,
     /// 名称。
     pub label: String,
-    /// 协议。
+    /// 协议(API 格式)。
     pub protocol: ProtocolKind,
-    /// 模型名。
-    pub model: String,
-    /// 自定义端点。
+    /// 自定义端点;预设端点也按地址原样传入(后端据此判定「命中预设 = 协议已确认」)。
     #[serde(default)]
     pub base_url: Option<String>,
     /// 是否已确认支持要求的协议。
@@ -612,12 +576,39 @@ pub struct UpsertProfileRequestDto {
     /// 是否启用。
     #[serde(default)]
     pub enabled: bool,
-    /// 上下文窗口覆盖(tokens);不传 = 用模型目录的值。
+    /// 这个接入点上启用的模型(至少一个;应用层去重、去空白)。
     #[serde(default)]
-    pub context_window: Option<u32>,
-    /// 单次回复上限覆盖(tokens);不传 = 用模型目录的值。
-    #[serde(default)]
-    pub max_output_tokens: Option<u32>,
+    pub models: Vec<String>,
+}
+
+/// 生效的默认模型(新对话用它起步)。
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultModelDto {
+    /// 模型接入点 ID。
+    pub profile_id: String,
+    /// 模型名。
+    pub model: String,
+}
+
+/// 设置默认模型请求。
+#[derive(Debug, Clone, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetDefaultModelRequestDto {
+    /// 模型接入点 ID。
+    pub profile_id: String,
+    /// 模型名(必须在该接入点的启用列表里)。
+    pub model: String,
+}
+
+impl From<crate::application::agent::types::ModelSelection> for DefaultModelDto {
+    /// 应用层选择 → DTO。
+    fn from(value: crate::application::agent::types::ModelSelection) -> Self {
+        Self {
+            profile_id: value.profile_id,
+            model: value.model,
+        }
+    }
 }
 
 /// 联网搜索配置状态(界面只显示"已配置",永不回显密钥本体)。
@@ -665,46 +656,105 @@ impl From<crate::application::agent::WebSearchProbe> for WebSearchProbeDto {
     }
 }
 
-/// 查模型目录里的窗口事实(接入点表单自动带出用)。
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LookupModelRequestDto {
-    /// 模型名(与接入点里填的一致)。
-    pub model: String,
-}
-
-/// 内置提供商预设(界面「选择提供商」列表;端点事实来自各家官方文档)。
+/// 内置提供商里一种 API 格式的落点(界面据此预填地址、推荐模型与「能否拉模型列表」)。
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderPresetDto {
-    /// 稳定标识(前端选中态;不落库)。
+pub struct ProviderEndpointDto {
+    /// 接入点地址;`None` = 官方默认。
+    pub base_url: Option<String>,
+    /// 推荐模型(预选进模型列表;拉不到远端列表时的现成选项)。
+    pub models: Vec<String>,
+    /// 模型列表接口的完整地址;`None` = 这家不提供列表接口。
+    pub models_url: Option<String>,
+}
+
+/// 某家提供商的一个版本(套餐 × 地区)。
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderVersionDto {
+    /// 稳定标识。
+    pub id: String,
+    /// 套餐名;空串表示不分套餐。
+    pub plan: String,
+    /// 地区名;空串表示不分地区。
+    pub region: String,
+    /// 这个版本的官网(与厂商行不同时才有)。
+    pub website: Option<String>,
+    /// 这个版本的密钥页面(与厂商行不同时才有)。
+    pub api_key_url: Option<String>,
+    /// Anthropic Messages 格式的落点;`None` = 这家不提供该格式。
+    pub anthropic: Option<ProviderEndpointDto>,
+    /// OpenAI Responses 格式的落点;`None` = 这家不提供该格式。
+    pub responses: Option<ProviderEndpointDto>,
+}
+
+/// 一家提供商(界面「选择提供商」里的一张卡片)。
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderFamilyDto {
+    /// 稳定标识。
     pub id: String,
     /// 中文显示名。
     pub label: String,
-    /// 协议。
-    pub protocol: ProtocolKind,
-    /// 接入点地址;`None` = 官方默认。
-    pub base_url: Option<String>,
-    /// 获取模型列表的完整端点。
-    pub models_url: String,
-    /// 获取 API 密钥的官方页面。
+    /// 分类(左侧导航分组)。
+    pub category: crate::domain::agent::PresetCategory,
+    /// 官网。
     pub website: String,
-    /// 推荐的默认模型;`None` = 由用户从列表里挑。
-    pub default_model: Option<String>,
+    /// 获取 API 密钥的页面;本地服务没有时为空串。
+    pub api_key_url: String,
+    /// 搜索别名(小写、空格分隔)。
+    pub aliases: String,
+    /// 密钥说明(入口处就要讲清楚的事);没有为 `None`。
+    pub key_hint: Option<String>,
+    /// 版本(套餐 × 地区)。
+    pub versions: Vec<ProviderVersionDto>,
 }
 
-impl From<&crate::infrastructure::agent::ProviderPreset> for ProviderPresetDto {
+impl From<crate::infrastructure::agent::ProviderFamily> for ProviderFamilyDto {
     /// 预设表条目 → DTO。
-    fn from(preset: &crate::infrastructure::agent::ProviderPreset) -> Self {
+    fn from(family: crate::infrastructure::agent::ProviderFamily) -> Self {
         Self {
-            id: preset.id.to_owned(),
-            label: preset.label.to_owned(),
-            protocol: preset.protocol,
-            base_url: preset.base_url.map(str::to_owned),
-            models_url: preset.models_url.to_owned(),
-            website: preset.website.to_owned(),
-            default_model: preset.default_model.map(str::to_owned),
+            id: family.id.to_owned(),
+            label: family.label.to_owned(),
+            category: family.category,
+            website: family.website.to_owned(),
+            api_key_url: family.api_key_url.to_owned(),
+            aliases: family.aliases.to_owned(),
+            key_hint: family.key_hint.map(str::to_owned),
+            versions: family
+                .versions
+                .iter()
+                .map(|version| ProviderVersionDto {
+                    id: version.id.to_owned(),
+                    plan: version.plan.to_owned(),
+                    region: version.region.to_owned(),
+                    website: version.website.map(str::to_owned),
+                    api_key_url: version.api_key_url.map(str::to_owned),
+                    anthropic: version
+                        .anthropic
+                        .map(|endpoint| endpoint_dto(endpoint, ProtocolKind::AnthropicMessages)),
+                    responses: version
+                        .responses
+                        .map(|endpoint| endpoint_dto(endpoint, ProtocolKind::OpenAiResponses)),
+                })
+                .collect(),
         }
+    }
+}
+
+/// 单个落点 → DTO(列表地址按该格式的推导规则解析成完整地址)。
+fn endpoint_dto(
+    endpoint: crate::infrastructure::agent::Endpoint,
+    protocol: ProtocolKind,
+) -> ProviderEndpointDto {
+    ProviderEndpointDto {
+        base_url: endpoint.base_url.map(str::to_owned),
+        models: endpoint
+            .models
+            .iter()
+            .map(|model| (*model).to_owned())
+            .collect(),
+        models_url: endpoint.resolved_models_url(protocol),
     }
 }
 
@@ -743,20 +793,6 @@ impl From<crate::infrastructure::agent::RemoteModel> for RemoteModelDto {
             owned_by: model.owned_by,
         }
     }
-}
-
-/// 模型目录返回的事实;字段为空表示目录没有这条记录,界面如实留空。
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ModelWindowDto {
-    /// 目录里的可读名。
-    pub display_name: String,
-    /// 一次请求能读写的最大 tokens。
-    pub context_window: Option<u32>,
-    /// 单次回复的最大 tokens。
-    pub max_output_tokens: Option<u32>,
-    /// 目录里有没有这条模型(没有时上面两项必为空)。
-    pub known: bool,
 }
 
 /// ID 请求(profile / 记忆 / 订阅通用)。

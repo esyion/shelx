@@ -36,10 +36,8 @@ beforeEach(() => {
       protocols: [],
       approvalDecisions: [],
       memoryScopes: ["global", "connection"],
-      profileLimits: {
-        contextWindow: { min: 0, max: 0 },
-        maxOutputTokens: { min: 0, max: 0 },
-      },
+      presetCategories: [],
+      errorRawPrefix: "原始返回:",
     },
     saveMemory: vi.fn().mockResolvedValue(true),
     removeMemory: vi.fn().mockResolvedValue(undefined),

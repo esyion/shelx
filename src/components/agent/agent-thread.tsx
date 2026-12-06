@@ -16,7 +16,11 @@ import { Fragment, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ArrowDown, Sparkles } from "lucide-react";
 import type { RunDto, TargetDto } from "@/types";
-import { APPROVAL_MODE_DISPLAY, EVENT_KIND_DISPLAY, foldEvents } from "@/lib/agent-events";
+import {
+  APPROVAL_MODE_DISPLAY,
+  EVENT_KIND_DISPLAY,
+  foldEvents,
+} from "@/lib/agent-events";
 import { chainSegments, type AgentSegment } from "@/lib/agent-chain";
 import { resolveAgentTargets } from "@/app/api";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -32,7 +36,12 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Message, MessageAvatar, MessageContent, MessageHeader } from "@/components/ui/message";
+import {
+  Message,
+  MessageAvatar,
+  MessageContent,
+  MessageHeader,
+} from "@/components/ui/message";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -41,6 +50,7 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
+import { ServiceErrorText } from "@/components/service-error-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useConnectionsStore } from "@/stores/connections";
 import { useSettingsStore } from "@/stores/settings";
@@ -75,7 +85,13 @@ function buildSuggestions(exemplarName: string | null): string[] {
 }
 
 /** Agent 侧一段的外壳(助手的答案不套气泡);身份由头像标记,caption 为空时不渲染抬头。 */
-function AgentRow({ caption, children }: { caption: string | null; children: ReactNode }) {
+function AgentRow({
+  caption,
+  children,
+}: {
+  caption: string | null;
+  children: ReactNode;
+}) {
   return (
     <Message align="start">
       <MessageAvatar>
@@ -115,12 +131,14 @@ export function AgentThread({ threadId }: { threadId: string }) {
   const stream = useAgentStore((state) => state.streams[threadId]);
   const send = useAgentStore((state) => state.send);
   const resume = useAgentStore((state) => state.resume);
-  const profiles = useAgentStore((state) => state.profiles);
   const error = useAgentStore((state) => state.error);
   const loadSettings = useSettingsStore((state) => state.load);
   const settings = useSettingsStore((state) => state.settings);
   const tree = useConnectionsStore((state) => state.tree);
-  const [scope, setScope] = useState<{ targets: TargetDto[]; error: string | null }>({
+  const [scope, setScope] = useState<{
+    targets: TargetDto[];
+    error: string | null;
+  }>({
     targets: [],
     error: null,
   });
@@ -136,7 +154,8 @@ export function AgentThread({ threadId }: { threadId: string }) {
         if (active)
           setScope({
             targets: [],
-            error: reason instanceof Error ? reason.message : "无法读取服务器列表",
+            error:
+              reason instanceof Error ? reason.message : "无法读取服务器列表",
           });
       });
     return () => {
@@ -157,11 +176,14 @@ export function AgentThread({ threadId }: { threadId: string }) {
   const running = snapshot?.running ?? [];
   const busy = running.length > 0;
   /** 界面只说"现在在做什么",文案取中文事件映射。 */
-  const activity = stream?.lastKind ? EVENT_KIND_DISPLAY[stream.lastKind] : null;
+  const activity = stream?.lastKind
+    ? EVENT_KIND_DISPLAY[stream.lastKind]
+    : null;
   const lastKind = stream?.lastKind;
   /** 终态只从已结算的片段读:没收尾就没有"失败/停止"可说。 */
   const terminal: "run_failed" | "run_cancelled" | null =
-    stream?.settled && (lastKind === "run_failed" || lastKind === "run_cancelled")
+    stream?.settled &&
+    (lastKind === "run_failed" || lastKind === "run_cancelled")
       ? lastKind
       : null;
   /** 设置项 `agent.showReasoning`:关掉后不显示思考原文。 */
@@ -177,22 +199,25 @@ export function AgentThread({ threadId }: { threadId: string }) {
         : (run.usage?.totalTokens ?? 0)),
     0,
   );
-  /** 用量条的分母:这一档接入点实际生效的模型窗口(用户覆盖优先,否则后端目录带出的值)。 */
-  const contextWindow =
-    profiles.find((profile) => profile.id === snapshot?.thread.profileId)
-      ?.effectiveContextWindow ?? null;
+  /** 用量条的分母:这个对话所用模型的窗口(后端模型目录带出)。 */
+  const contextWindow = snapshot?.thread.contextWindow ?? null;
   const turns: TurnView[] = (snapshot?.runs ?? []).map((run) => ({
     run,
     segments: chainSegments(
-      run.runId === liveRunId ? (stream?.parts ?? []) : foldEvents(run.timeline).parts,
+      run.runId === liveRunId
+        ? (stream?.parts ?? [])
+        : foldEvents(run.timeline).parts,
     ),
     live: run.runId === liveRunId,
   }));
   /** 空态判据:一轮都没有,缓冲里也还没有回答。 */
-  const hasAnswer = turns.some((turn) => turn.segments.some((segment) => segment.kind === "text"));
+  const hasAnswer = turns.some((turn) =>
+    turn.segments.some((segment) => segment.kind === "text"),
+  );
   /** 空态建议的示例主机:优先挑一台在线的,点了就能跑通。 */
-  const exemplarName = (scope.targets.find((target) => target.online) ?? scope.targets[0])
-    ?.connName ?? null;
+  const exemplarName =
+    (scope.targets.find((target) => target.online) ?? scope.targets[0])
+      ?.connName ?? null;
   const suggestions = buildSuggestions(exemplarName);
   /** 空态的档位说明与审批档位映射同源(AGENTS.md §4.1.1:提示必须与真实行为一致)。 */
   const approvalDescription = snapshot
@@ -209,7 +234,11 @@ export function AgentThread({ threadId }: { threadId: string }) {
       />
 
       <div className="min-h-0 flex-1">
-        <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollMargin={12}>
+        <MessageScrollerProvider
+          autoScroll
+          defaultScrollPosition="end"
+          scrollMargin={12}
+        >
           <MessageScroller>
             <MessageScrollerViewport aria-label="对话记录">
               <MessageScrollerContent className="gap-3">
@@ -257,12 +286,17 @@ export function AgentThread({ threadId }: { threadId: string }) {
                   const answering = turn.live && busy && tail?.kind === "text";
                   return (
                     <Fragment key={turn.run.runId}>
-                      <MessageScrollerItem messageId={`${turn.run.runId}:user`} scrollAnchor>
+                      <MessageScrollerItem
+                        messageId={`${turn.run.runId}:user`}
+                        scrollAnchor
+                      >
                         <Message align="end">
                           <MessageContent>
                             <Bubble align="end">
                               <BubbleContent>
-                                <p className="whitespace-pre-wrap">{turn.run.prompt}</p>
+                                <p className="whitespace-pre-wrap">
+                                  {turn.run.prompt}
+                                </p>
                               </BubbleContent>
                             </Bubble>
                           </MessageContent>
@@ -271,7 +305,9 @@ export function AgentThread({ threadId }: { threadId: string }) {
                       {turn.segments.length > 0 && (
                         // 一轮的回答是一个 `Message`:思考、步骤、答案按发生顺序排在同一个
                         // `MessageContent` 里(官方 chat 形态),头像与标题不重复出现。
-                        <MessageScrollerItem messageId={`${turn.run.runId}:agent`}>
+                        <MessageScrollerItem
+                          messageId={`${turn.run.runId}:agent`}
+                        >
                           <AgentRow caption={answering ? "正在回答" : null}>
                             {turn.segments.map((segment, index) => {
                               if (segment.kind === "reasoning") {
@@ -280,7 +316,11 @@ export function AgentThread({ threadId }: { threadId: string }) {
                                   <Reasoning
                                     key={segment.id}
                                     text={segment.text}
-                                    thinking={isTail(index) && busy && lastKind === "reasoning_delta"}
+                                    thinking={
+                                      isTail(index) &&
+                                      busy &&
+                                      lastKind === "reasoning_delta"
+                                    }
                                   />
                                 );
                               }
@@ -311,24 +351,34 @@ export function AgentThread({ threadId }: { threadId: string }) {
                         </MessageScrollerItem>
                       )}
                       {turn.run.state === "failed" && turn.run.error && (
-                        <MessageScrollerItem messageId={`${turn.run.runId}:failed`}>
+                        <MessageScrollerItem
+                          messageId={`${turn.run.runId}:failed`}
+                        >
                           <Alert variant="destructive">
-                            <AlertDescription>{turn.run.error}</AlertDescription>
+                            <AlertDescription>
+                              <ServiceErrorText text={turn.run.error} />
+                            </AlertDescription>
+                            {/* 提示条右侧只留得下一枚短键:键上的字长了会盖住说明的第一行,
+                                完整说法放进可访问名称与悬浮提示。 */}
                             <AlertAction>
                               <Button
                                 size="sm"
                                 variant="outline"
+                                aria-label="照原问题重试"
+                                title="照原问题重试"
                                 disabled={busy}
                                 onClick={() => void send(turn.run.prompt)}
                               >
-                                照原问题重试
+                                重试
                               </Button>
                             </AlertAction>
                           </Alert>
                         </MessageScrollerItem>
                       )}
                       {turn.run.state === "paused" && (
-                        <MessageScrollerItem messageId={`${turn.run.runId}:paused`}>
+                        <MessageScrollerItem
+                          messageId={`${turn.run.runId}:paused`}
+                        >
                           <Alert>
                             <AlertDescription>
                               {turn.run.error ??
@@ -347,7 +397,9 @@ export function AgentThread({ threadId }: { threadId: string }) {
                         </MessageScrollerItem>
                       )}
                       {turn.run.state === "cancelled" && (
-                        <MessageScrollerItem messageId={`${turn.run.runId}:cancelled`}>
+                        <MessageScrollerItem
+                          messageId={`${turn.run.runId}:cancelled`}
+                        >
                           <p className="text-xs text-muted-foreground">
                             这一轮已停止;已发出的命令不会自动撤回。
                           </p>
@@ -375,7 +427,11 @@ export function AgentThread({ threadId }: { threadId: string }) {
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
           <AlertAction>
-            <Button size="sm" variant="outline" onClick={() => void openThread(threadId)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void openThread(threadId)}
+            >
               重试
             </Button>
           </AlertAction>
@@ -387,6 +443,7 @@ export function AgentThread({ threadId }: { threadId: string }) {
         busy={busy}
         runningId={running[0] ?? null}
         profileId={snapshot?.thread.profileId ?? ""}
+        model={snapshot?.thread.model ?? ""}
         approvalMode={snapshot?.thread.approvalMode ?? "read_only_auto"}
         workspaceId={snapshot?.thread.workspaceId ?? null}
         used={usedTokens}

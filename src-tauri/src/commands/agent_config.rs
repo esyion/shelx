@@ -1,12 +1,12 @@
-//! Agent 配置类 command:模型接入点、共享记忆与作用域解析(AGENTS.md §4.2)。
+//! Agent 配置类 command:模型接入点、默认模型、共享记忆与作用域解析(AGENTS.md §4.2)。
 
 use tauri::State;
 
 use crate::domain::agent::{ApprovalDecision, MemoryScope, ProtocolKind};
 use crate::dto::agent::{
-    AgentEnumsDto, AgentIdRequestDto, ListModelsRequestDto, LookupModelRequestDto, MemoryDto,
-    ModelWindowDto, ProbeDto, ProfileDto, ProfileLimitsDto, ProviderPresetDto, RemoteModelDto,
-    ResolveTargetsRequestDto, SaveWebSearchKeyRequestDto, TargetDto, TestProfileRequestDto,
+    AgentEnumsDto, AgentIdRequestDto, DefaultModelDto, ListModelsRequestDto, MemoryDto, ProbeDto,
+    ProfileDto, ProviderFamilyDto, RemoteModelDto, ResolveTargetsRequestDto,
+    SaveWebSearchKeyRequestDto, SetDefaultModelRequestDto, TargetDto, TestProfileRequestDto,
     TestWebSearchRequestDto, UpsertMemoryRequestDto, UpsertProfileRequestDto, WebSearchProbeDto,
     WebSearchStatusDto,
 };
@@ -16,49 +16,49 @@ use crate::state::AppState;
 
 use super::agent::{map_err, to_ipc_error};
 
+/// 把一条接入点记录映射成 DTO(补上「是否已有密钥」)。
+fn profile_dto(
+    state: &AppState,
+    record: crate::application::agent::types::ProfileRecord,
+) -> ProfileDto {
+    let has_key = state.agent.profile_key_present(&record.id);
+    ProfileDto::new(record, has_key)
+}
+
 /// 列出模型接入点(不含密钥,只说明是否已保存)。
 #[tauri::command]
 pub fn list_agent_profiles(state: State<AppState>) -> IpcResult<Vec<ProfileDto>> {
     map_err(state.agent.profiles().map(|items| {
         items
             .into_iter()
-            .map(|record| {
-                let has_key = state.agent.profile_key_present(&record.id);
-                let catalog = crate::infrastructure::agent::lookup_window(&record.model);
-                ProfileDto::new(record, has_key, catalog)
-            })
+            .map(|record| profile_dto(&state, record))
             .collect()
     }))
 }
 
-/// 查模型目录里该模型的窗口事实(接入点表单自动带出用)。
-///
-/// 目录是随包数据,不联网;查不到时 `known=false`,界面据此如实说明"窗口需手填",
-/// 而不是拿一个猜的数当分母(AGENTS.md §4.1.1 无信息时留空)。
+/// 生效的默认模型:用户设过且仍可用就用它,否则是第一个可用的;一个都没有时为 null。
 #[tauri::command]
-pub fn lookup_agent_model(request: LookupModelRequestDto) -> IpcResult<ModelWindowDto> {
-    let model = request.model.trim();
-    if model.is_empty() {
-        return IpcResult::err(IpcError::new(
-            IpcErrorCode::InvalidArgument,
-            "先填模型名才能查窗口",
-        ));
-    }
-    let facts = crate::infrastructure::agent::lookup_window(model);
-    IpcResult::ok(match facts {
-        Some(facts) => ModelWindowDto {
-            display_name: facts.display_name,
-            context_window: facts.context_window,
-            max_output_tokens: facts.max_output_tokens,
-            known: true,
-        },
-        None => ModelWindowDto {
-            display_name: model.to_owned(),
-            context_window: None,
-            max_output_tokens: None,
-            known: false,
-        },
-    })
+pub fn get_default_model(state: State<AppState>) -> IpcResult<Option<DefaultModelDto>> {
+    map_err(
+        state
+            .agent
+            .default_model()
+            .map(|selection| selection.map(DefaultModelDto::from)),
+    )
+}
+
+/// 设置默认模型(必须是已启用、已保存密钥的接入点启用列表里的一个模型)。
+#[tauri::command]
+pub fn set_default_model(
+    state: State<AppState>,
+    request: SetDefaultModelRequestDto,
+) -> IpcResult<DefaultModelDto> {
+    map_err(
+        state
+            .agent
+            .set_default_model(&request.profile_id, &request.model)
+            .map(DefaultModelDto::from),
+    )
 }
 
 /// 保存模型接入点。
@@ -67,13 +67,9 @@ pub fn upsert_agent_profile(
     state: State<AppState>,
     request: UpsertProfileRequestDto,
 ) -> IpcResult<ProfileDto> {
-    if request.label.trim().is_empty() || request.model.trim().is_empty() {
-        return IpcResult::err(IpcError::new(
-            IpcErrorCode::InvalidArgument,
-            "名称与模型都不能为空",
-        ));
+    if request.label.trim().is_empty() {
+        return IpcResult::err(IpcError::new(IpcErrorCode::InvalidArgument, "名称不能为空"));
     }
-    let model_for_catalog = request.model.clone();
     // 「命中预设 = 协议已确认」的规则在应用层 save_profile 执行(AGENTS.md §4.2)。
     let saved = state
         .agent
@@ -81,19 +77,13 @@ pub fn upsert_agent_profile(
             id: request.id,
             label: request.label,
             protocol: request.protocol,
-            model: request.model,
             base_url: request.base_url,
             responses_verified: request.responses_verified,
             api_key: request.api_key,
             enabled: request.enabled,
-            context_window: request.context_window,
-            max_output_tokens: request.max_output_tokens,
+            models: request.models,
         });
-    map_err(saved.map(|record| {
-        let has_key = state.agent.profile_key_present(&record.id);
-        let catalog = crate::infrastructure::agent::lookup_window(&model_for_catalog);
-        ProfileDto::new(record, has_key, catalog)
-    }))
+    map_err(saved.map(|record| profile_dto(&state, record)))
 }
 
 /// 删除模型接入点(同时清除其密钥)。
@@ -132,24 +122,28 @@ pub async fn test_agent_profile(
         Ok(key) => key,
         Err(fault) => return Ok(IpcResult::err(profile_key_ipc_error(fault, "测试"))),
     };
-    let outcome = crate::infrastructure::agent::probe_protocol(
-        request.protocol,
-        &model,
-        base_url.as_deref(),
-        &api_key,
-    )
-    .await;
-    let outcome = match outcome {
-        Ok(outcome) => outcome,
+    let verdict = crate::infrastructure::agent::ProtocolProbe::shared()
+        .probe(request.protocol, &model, base_url.as_deref(), &api_key)
+        .await;
+    let verdict = match verdict {
+        Ok(verdict) => verdict,
         Err(err) => {
             return Ok(IpcResult::err(to_ipc_error(
                 crate::application::agent::AgentError::from(ProbeFault(err)),
             )));
         }
     };
+    if !verdict.outcome.is_supported() {
+        // 只记结论与状态,不记响应体(里面可能有服务商回显的请求信息)。
+        tracing::warn!(
+            protocol = ?request.protocol,
+            outcome = ?verdict.outcome,
+            "接入点测试连接未通过"
+        );
+    }
     Ok(IpcResult::ok(ProbeDto {
-        supported: outcome.is_supported(),
-        message: crate::infrastructure::agent::probe_message(outcome),
+        supported: verdict.outcome.is_supported(),
+        message: verdict.message(&model),
         usage: None,
     }))
 }
@@ -174,13 +168,14 @@ fn profile_key_ipc_error(
     }
 }
 
-/// 内置提供商预设列表(界面「选择提供商」用;端点事实来自各家官方文档)。
+/// 内置提供商预设列表(界面「选择提供商」用;结构照 cc-switch:厂商一家一行,
+/// 套餐 × 地区是版本,每个版本各自声明两种 API 格式的落点)。
 #[tauri::command]
-pub fn list_provider_presets() -> IpcResult<Vec<ProviderPresetDto>> {
+pub fn list_provider_presets() -> IpcResult<Vec<ProviderFamilyDto>> {
     IpcResult::ok(
-        crate::infrastructure::agent::PRESETS
+        crate::infrastructure::agent::preset_families()
             .iter()
-            .map(Into::into)
+            .map(|family| ProviderFamilyDto::from(*family))
             .collect(),
     )
 }
@@ -216,6 +211,10 @@ pub async fn list_profile_models(
                 crate::infrastructure::agent::ModelFetchKind::Timeout => IpcErrorCode::NetTimeout,
                 crate::infrastructure::agent::ModelFetchKind::Network => {
                     IpcErrorCode::NetUnreachable
+                }
+                // 预设声明不提供列表:属于调用方不该发起的请求(界面不给出入口)。
+                crate::infrastructure::agent::ModelFetchKind::NoList => {
+                    IpcErrorCode::InvalidArgument
                 }
             },
             err.message,
@@ -270,15 +269,16 @@ pub fn delete_agent_memory(state: State<AppState>, request: AgentIdRequestDto) -
     map_err(state.agent.delete_memory(&request.id))
 }
 
-/// 界面候选枚举(协议、批准决策、记忆作用域与 token 区间)一次取回,
-/// 避免前端抄一份取值(AGENTS.md §5)。
+/// 界面候选枚举(协议、批准决策、记忆作用域与提供商分类)与报错说明的排版约定
+/// 一次取回,避免前端抄一份取值(AGENTS.md §5)。
 #[tauri::command]
 pub fn list_agent_enums() -> IpcResult<AgentEnumsDto> {
     IpcResult::ok(AgentEnumsDto {
         protocols: ProtocolKind::ALL.to_vec(),
         approval_decisions: ApprovalDecision::ALL.to_vec(),
         memory_scopes: MemoryScope::ALL.to_vec(),
-        profile_limits: ProfileLimitsDto::from_domain(),
+        preset_categories: crate::domain::agent::PresetCategory::ALL.to_vec(),
+        error_raw_prefix: crate::infrastructure::agent::RAW_PREFIX.to_owned(),
     })
 }
 

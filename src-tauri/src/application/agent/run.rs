@@ -288,6 +288,9 @@ impl AgentService {
         if run.state != RunState::Paused {
             return Err(AgentError::Invalid("这一轮不在暂停状态".into()));
         }
+        // 先验模型、后取断点:模型不可用时这一轮还能留在暂停态,用户换好模型再来继续;
+        // 顺序反了的话,断点一被取走就回不来,这一轮等于丢了。
+        let prepared_model = self.prepared_model(&thread)?;
         // 断点上下文是网关序列化的对话历史;取出即销毁,防一次暂停被继续两次。
         let resume_history = self
             .store
@@ -296,8 +299,6 @@ impl AgentService {
             .ok_or(AgentError::NotFound("断点上下文"))?;
         self.store
             .store_remove(thread_id, &resume_payload_name(run_id))?;
-
-        let prepared_model = self.prepared_model(&thread)?;
 
         let prompt = RESUME_PROMPT.to_owned();
         let now = super::now_millis();
@@ -311,15 +312,20 @@ impl AgentService {
         self.start_run(&thread, prepared_model, prompt, None, Some(resume_history))
     }
 
-    /// 预检线程的模型配置:存在、启用、领域校验通过且密钥可用。
+    /// 预检线程的模型配置:接入点存在且启用、对话选的模型仍在它的启用列表里、密钥可用。
     fn prepared_model(&self, thread: &ThreadRecord) -> Result<PreparedModel, AgentError> {
         let record = self
             .profile(&thread.profile_id)
-            .ok_or(AgentError::NotFound("模型配置"))?;
+            .ok_or(AgentError::NotFound("模型接入点"))?;
         if !record.enabled {
-            return Err(AgentError::Invalid("该模型配置已停用".into()));
+            return Err(AgentError::Invalid("该模型接入点已停用".into()));
         }
-        record.to_domain()?;
+        if !record.offers(&thread.model) {
+            return Err(AgentError::Invalid(
+                "这个对话选用的模型已从接入点移除,请在输入框右下角重新选择模型".into(),
+            ));
+        }
+        record.to_domain(&thread.model)?;
         let api_key = self.profile_key(&record).ok_or(AgentError::KeyMissing)?;
         Ok(PreparedModel { record, api_key })
     }
@@ -338,7 +344,7 @@ impl AgentService {
         bound_session_id: Option<String>,
         resume_history: Option<String>,
     ) -> Result<SendAccepted, AgentError> {
-        let profile = model.record.to_domain()?;
+        let profile = model.record.to_domain(&thread.model)?;
         let thread_id = thread.id.clone();
         let approval = thread.approval;
         let settings = self.agent_settings();

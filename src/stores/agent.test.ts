@@ -27,7 +27,8 @@ const api = vi.hoisted(() => ({
   listPendingApprovals: vi.fn(),
   listAgentAudit: vi.fn(),
   upsertAgentProfile: vi.fn(),
-  lookupAgentModel: vi.fn(),
+  getDefaultModel: vi.fn(),
+  setDefaultModel: vi.fn(),
   deleteAgentProfile: vi.fn(),
   testAgentProfile: vi.fn(),
   listProviderPresets: vi.fn(),
@@ -50,6 +51,7 @@ function snapshot(overrides: Partial<ThreadSnapshotDto> = {}): ThreadSnapshotDto
       id: "t1",
       title: "排查",
       profileId: "p1",
+      model: "glm-5.3",
       approvalMode: "read_only_auto",
       boundSessionId: null,
       createdAt: 1,
@@ -62,6 +64,25 @@ function snapshot(overrides: Partial<ThreadSnapshotDto> = {}): ThreadSnapshotDto
     latestSeq: 0,
     ...overrides,
   } as ThreadSnapshotDto;
+}
+
+/** 造一条线程记录(接入点 p1 + 模型 glm-5.3)。 */
+function threadOf2(id: string, lifecycle: "draft" | "active" | "archived") {
+  return {
+    id,
+    title: id === "d1" ? "新对话" : "排查",
+    approvalMode: "read_only_auto",
+    boundSessionId: null,
+    workspaceId: null,
+    profileId: "p1",
+    model: "glm-5.3",
+    contextWindow: null,
+    createdAt: 1,
+    updatedAt: 2,
+    pinnedAt: null,
+    archivedAt: lifecycle === "archived" ? 9 : null,
+    lifecycle,
+  } as const;
 }
 
 /** 构造事件。 */
@@ -88,8 +109,8 @@ beforeEach(() => {
     activeThreadId: null,
     snapshots: {},
     streams: {},
-    modelWindows: {},
-    providerPresets: [],
+    defaultModel: null,
+    providerFamilies: [],
     profileModels: {},
     fetchingModels: false,
     error: null,
@@ -292,6 +313,8 @@ describe("新对话与生命周期(回归:连点不得堆出多个空对话)", (
       boundSessionId: null,
       workspaceId: null,
       profileId: "p1",
+      model: "glm-5.3",
+      contextWindow: null,
       createdAt: 1,
       updatedAt: 2,
       pinnedAt: null,
@@ -311,8 +334,8 @@ describe("新对话与生命周期(回归:连点不得堆出多个空对话)", (
     api.getAgentThread.mockResolvedValue(
       snapshot({ thread: { ...snapshot().thread, id: "d1", lifecycle: "draft" } }),
     );
-    const first = useAgentStore.getState().createThread("p1");
-    const second = useAgentStore.getState().createThread("p1");
+    const first = useAgentStore.getState().createThread();
+    const second = useAgentStore.getState().createThread();
     release(undefined);
     const [a, b] = await Promise.all([first, second]);
     expect(api.createAgentThread).toHaveBeenCalledTimes(1);
@@ -328,13 +351,15 @@ describe("新对话与生命周期(回归:连点不得堆出多个空对话)", (
   it("已有可用草稿时点「新对话」直接打开,不再发创建 IPC", async () => {
     useAgentStore.setState({
       threads: [threadOf("d1", "draft")],
-      profiles: [{ id: "p1", enabled: true, hasKey: true } as never],
+      profiles: [
+        { id: "p1", enabled: true, hasKey: true, models: ["glm-5.3"] } as never,
+      ],
       activeThreadId: null,
     });
     api.getAgentThread.mockResolvedValue(
       snapshot({ thread: { ...snapshot().thread, id: "d1", lifecycle: "draft" } }),
     );
-    const id = await useAgentStore.getState().createThread("p1");
+    const id = await useAgentStore.getState().createThread();
     expect(api.createAgentThread).not.toHaveBeenCalled();
     expect(id).toBe("d1");
     expect(useAgentStore.getState().activeThreadId).toBe("d1");
@@ -366,8 +391,12 @@ describe("新对话与生命周期(回归:连点不得堆出多个空对话)", (
 });
 
 describe("接入点与记忆", () => {
-  it("协议探测失败:结论写进 error 供弹窗展示,返回 false", async () => {
-    api.testAgentProfile.mockResolvedValue({ supported: false, message: "只实现旧接口", usage: null });
+  it("协议探测失败:后端结论原文原样返回,供弹窗就地展示", async () => {
+    api.testAgentProfile.mockResolvedValue({
+      supported: false,
+      message: "接入点未能完成协议确认:HTTP 429",
+      usage: null,
+    });
     useAgentStore.setState({ error: null });
     const result = await useAgentStore.getState().probeProfile({
       id: "p1",
@@ -376,49 +405,119 @@ describe("接入点与记忆", () => {
       baseUrl: "https://gateway.example/v1",
       apiKey: null,
     });
-    expect(result).toBe(false);
-    expect(useAgentStore.getState().error).toBe("只实现旧接口");
+    expect(result?.supported).toBe(false);
+    expect(result?.message).toContain("HTTP 429");
+    expect(useAgentStore.getState().error).toBeNull();
   });
 
-  it("协议探测成功:返回 true 并清掉上一次的错误", async () => {
-    api.testAgentProfile.mockResolvedValue({ supported: true, message: "接入点支持要求的协议", usage: null });
-    useAgentStore.setState({ error: "上一次保存失败的旧错误" });
+  it("协议探测拿不到结论(IPC 失败):原因写进 error,返回 null", async () => {
+    api.testAgentProfile.mockRejectedValue(
+      new GatewayError("AGENT_KEY_MISSING", "先填 API 密钥才能测试"),
+    );
+    useAgentStore.setState({ error: null });
     const result = await useAgentStore.getState().probeProfile({
       id: null,
       protocol: "openai_responses",
       model: "some-model",
       baseUrl: null,
-      apiKey: "sk-test",
+      apiKey: null,
     });
-    expect(result).toBe(true);
-    expect(useAgentStore.getState().error).toBeNull();
+    expect(result).toBeNull();
+    expect(useAgentStore.getState().error).toBe("先填 API 密钥才能测试");
   });
 
-  it("模型窗口按名缓存:同一个模型两次查只发一次 IPC", async () => {
-    api.lookupAgentModel.mockResolvedValue({
-      displayName: "GLM-5.3",
-      contextWindow: 1000000,
-      maxOutputTokens: 131072,
-      known: true,
+  it("换模型成对落库:接入点与模型一起交给后端", async () => {
+    useAgentStore.setState({
+      threads: [{ id: "t1", profileId: "p1", model: "glm-5.3" } as never],
     });
-    const store = useAgentStore.getState();
-    await store.lookupModelWindow("glm-5.3");
-    await store.lookupModelWindow("  GLM-5.3 ");
-    expect(api.lookupAgentModel).toHaveBeenCalledOnce();
-    expect(useAgentStore.getState().modelWindows["glm-5.3"]?.contextWindow).toBe(1000000);
+    api.updateAgentThread.mockResolvedValue({
+      id: "t1",
+      profileId: "p2",
+      model: "kimi-k3",
+    });
+    api.getAgentThread.mockResolvedValue(snapshot());
+    await useAgentStore.getState().patchThread("t1", {
+      selection: { profileId: "p2", model: "kimi-k3" },
+    });
+    expect(api.updateAgentThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: "t1",
+        selection: { profileId: "p2", model: "kimi-k3" },
+      }),
+    );
   });
 
-  it("目录没有这条模型时缓存 known=false,不反复重查也不伪造窗口", async () => {
-    api.lookupAgentModel.mockResolvedValue({
-      displayName: "my-model",
-      contextWindow: null,
-      maxOutputTokens: null,
-      known: false,
+  it("改默认模型:还没发过消息的空对话跟着换成新默认", async () => {
+    const draft = {
+      id: "t-draft",
+      title: "新对话",
+      profileId: "p1",
+      model: "glm-5.3",
+      lifecycle: "draft",
+    } as unknown as ReturnType<
+      typeof useAgentStore.getState
+    >["threads"][number];
+    useAgentStore.setState({ threads: [draft] });
+    api.setDefaultModel.mockResolvedValue({ profileId: "p2", model: "kimi-k3" });
+    api.updateAgentThread.mockResolvedValue({ ...draft, profileId: "p2", model: "kimi-k3" });
+    api.getAgentThread.mockResolvedValue(null);
+    expect(
+      await useAgentStore.getState().setDefaultModel({ profileId: "p2", model: "kimi-k3" }),
+    ).toBe(true);
+    await vi.waitFor(() =>
+      expect(api.updateAgentThread).toHaveBeenCalledWith(
+        expect.objectContaining({
+          threadId: "t-draft",
+          selection: { profileId: "p2", model: "kimi-k3" },
+        }),
+      ),
+    );
+  });
+
+  it("设置默认模型:成功后写入 store;失败原因可见", async () => {
+    api.setDefaultModel.mockResolvedValue({ profileId: "p2", model: "kimi-k3" });
+    expect(
+      await useAgentStore.getState().setDefaultModel({ profileId: "p2", model: "kimi-k3" }),
+    ).toBe(true);
+    expect(useAgentStore.getState().defaultModel).toEqual({
+      profileId: "p2",
+      model: "kimi-k3",
     });
-    const facts = await useAgentStore.getState().lookupModelWindow("my-model");
-    expect(facts?.known).toBe(false);
-    expect(useAgentStore.getState().modelWindows["my-model"]).toBeTruthy();
-    expect(useAgentStore.getState().modelWindows["my-model"]?.contextWindow).toBeNull();
+    api.setDefaultModel.mockRejectedValue(
+      new GatewayError("INVALID_ARGUMENT", "该模型接入点已停用"),
+    );
+    expect(
+      await useAgentStore.getState().setDefaultModel({ profileId: "p2", model: "kimi-k3" }),
+    ).toBe(false);
+    expect(useAgentStore.getState().error).toBe("该模型接入点已停用");
+  });
+
+  it("加载列表时一并拉取生效的默认模型", async () => {
+    api.getDefaultModel.mockResolvedValue({ profileId: "p1", model: "glm-5.3" });
+    api.listAgentEnums.mockResolvedValue({
+      protocols: [],
+      approvalDecisions: [],
+      memoryScopes: [],
+      presetCategories: [],
+      errorRawPrefix: "原始返回:",
+    });
+    await useAgentStore.getState().load();
+    expect(useAgentStore.getState().defaultModel).toEqual({
+      profileId: "p1",
+      model: "glm-5.3",
+    });
+  });
+
+  it("草稿里的模型已被移出接入点:不直接打开草稿,交给后端自愈", async () => {
+    useAgentStore.setState({
+      threads: [threadOf2("d1", "draft")],
+      profiles: [{ id: "p1", enabled: true, hasKey: true, models: ["glm-5.4"] } as never],
+      activeThreadId: null,
+    });
+    api.createAgentThread.mockResolvedValue(threadOf2("d1", "draft"));
+    api.getAgentThread.mockResolvedValue(snapshot());
+    await useAgentStore.getState().createThread();
+    expect(api.createAgentThread).toHaveBeenCalledTimes(1);
   });
 
   it("停用记忆会写回后端", async () => {
@@ -434,22 +533,41 @@ describe("接入点与记忆", () => {
     expect(useAgentStore.getState().memories[0]?.enabled).toBe(false);
   });
 
-  it("内置预设只拉一次,已拉过不再重复请求", async () => {
+  it("内置提供商只拉一次,已拉过不再重复请求", async () => {
     api.listProviderPresets.mockResolvedValue([
       {
         id: "zhipu",
         label: "智谱 GLM",
-        protocol: "anthropic_messages",
-        baseUrl: "https://open.bigmodel.cn/api/anthropic",
-        modelsUrl: "https://open.bigmodel.cn/api/anthropic/v1/models",
-        website: "https://bigmodel.cn",
-        defaultModel: null,
+        category: "vendor",
+        website: "https://open.bigmodel.cn",
+        apiKeyUrl: "https://open.bigmodel.cn",
+        aliases: "",
+        keyHint: null,
+        versions: [
+          {
+            id: "zhipu:cn",
+            plan: "",
+            region: "国内",
+            website: null,
+            apiKeyUrl: null,
+            anthropic: {
+              baseUrl: "https://open.bigmodel.cn/api/anthropic",
+              models: ["glm-5.4"],
+              modelsUrl: "https://open.bigmodel.cn/api/anthropic/v1/models",
+            },
+            responses: {
+              baseUrl: "https://open.bigmodel.cn/api/v1",
+              models: ["glm-5.4"],
+              modelsUrl: "https://open.bigmodel.cn/api/v1/models",
+            },
+          },
+        ],
       },
     ]);
-    await useAgentStore.getState().loadProviderPresets();
-    await useAgentStore.getState().loadProviderPresets();
+    await useAgentStore.getState().loadProviderFamilies();
+    await useAgentStore.getState().loadProviderFamilies();
     expect(api.listProviderPresets).toHaveBeenCalledOnce();
-    expect(useAgentStore.getState().providerPresets).toHaveLength(1);
+    expect(useAgentStore.getState().providerFamilies).toHaveLength(1);
   });
 
   it("模型列表按端点缓存去重;刷新(force)绕过缓存重新请求", async () => {

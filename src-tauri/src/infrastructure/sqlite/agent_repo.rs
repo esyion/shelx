@@ -11,8 +11,8 @@ use serde::de::DeserializeOwned;
 
 use crate::application::agent::events::AgentUsage;
 use crate::application::agent::types::{
-    AgentMemory, AgentStore, ApprovalRecord, MessageRecord, ProfileRecord, RunRecord, StoreFault,
-    ThreadRecord,
+    AgentMemory, AgentStore, ApprovalRecord, MessageRecord, ModelSelection, ProfileRecord,
+    RunRecord, StoreFault, ThreadRecord,
 };
 use crate::domain::agent::{
     ApprovalDecision, CallId, MemoryId, MemoryScope, RunState, TargetStatus, ThreadId,
@@ -108,6 +108,7 @@ fn row_to_thread(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadRecord> {
         archived_at: row.get(7)?,
         pinned_at: row.get(8)?,
         lifecycle: wire(&lifecycle).map_err(row_fault)?,
+        model: row.get(11)?,
     })
 }
 
@@ -154,7 +155,7 @@ fn row_to_run(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRecord> {
     })
 }
 
-const THREAD_COLUMNS: &str = "id,title,profile_id,approval_mode,bound_session_id,created_at,updated_at,archived_at,pinned_at,lifecycle,workspace_id";
+const THREAD_COLUMNS: &str = "id,title,profile_id,approval_mode,bound_session_id,created_at,updated_at,archived_at,pinned_at,lifecycle,workspace_id,model";
 
 /// 连接上查唯一草稿(部分唯一索引保证至多一条)。
 fn draft_of(conn: &Connection) -> rusqlite::Result<Option<ThreadRecord>> {
@@ -193,10 +194,10 @@ impl AgentStore for SqliteAgentStore {
             // 跨两次锁的读-改-写,把状态列也写回会把中间发生的归档静默冲掉;
             // 生命周期变更只允许走 transition_thread_lifecycle 单条守卫 UPDATE。
             conn.execute(
-                "INSERT INTO agent_threads (id,title,profile_id,approval_mode,bound_session_id,created_at,updated_at,archived_at,pinned_at,lifecycle,workspace_id)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+                "INSERT INTO agent_threads (id,title,profile_id,approval_mode,bound_session_id,created_at,updated_at,archived_at,pinned_at,lifecycle,workspace_id,model)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
                  ON CONFLICT(id) DO UPDATE SET title=?2, profile_id=?3, approval_mode=?4,
-                   bound_session_id=?5, updated_at=?7, pinned_at=?9, workspace_id=?11",
+                   bound_session_id=?5, updated_at=?7, pinned_at=?9, workspace_id=?11, model=?12",
                 params![
                     thread.id,
                     thread.title,
@@ -208,7 +209,8 @@ impl AgentStore for SqliteAgentStore {
                     thread.archived_at,
                     thread.pinned_at,
                     lifecycle,
-                    thread.workspace_id
+                    thread.workspace_id,
+                    thread.model
                 ],
             )
         })?;
@@ -224,8 +226,8 @@ impl AgentStore for SqliteAgentStore {
                 return Ok(existing);
             }
             match conn.execute(
-                "INSERT INTO agent_threads (id,title,profile_id,approval_mode,bound_session_id,created_at,updated_at,archived_at,pinned_at,lifecycle,workspace_id)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,'draft',?10)",
+                "INSERT INTO agent_threads (id,title,profile_id,approval_mode,bound_session_id,created_at,updated_at,archived_at,pinned_at,lifecycle,workspace_id,model)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,'draft',?10,?11)",
                 params![
                     draft.id,
                     draft.title,
@@ -236,7 +238,8 @@ impl AgentStore for SqliteAgentStore {
                     draft.updated_at,
                     draft.archived_at,
                     draft.pinned_at,
-                    draft.workspace_id
+                    draft.workspace_id,
+                    draft.model
                 ],
             ) {
                 Ok(_) => Ok(inserted),
@@ -556,26 +559,26 @@ impl AgentStore for SqliteAgentStore {
     fn profiles(&self) -> Result<Vec<ProfileRecord>, StoreFault> {
         self.with_conn(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT id,label,protocol,model,base_url,responses_verified,secret_ref,enabled,created_at,
-                   context_window,max_output_tokens
+                "SELECT id,label,protocol,base_url,responses_verified,secret_ref,enabled,created_at,models
                  FROM agent_profiles ORDER BY created_at ASC",
             )?;
             let rows = stmt.query_map([], |row| {
                 let protocol: String = row.get(2)?;
-                let verified: i64 = row.get(5)?;
-                let enabled: i64 = row.get(7)?;
+                let verified: i64 = row.get(4)?;
+                let enabled: i64 = row.get(6)?;
+                let models: String = row.get(8)?;
                 Ok(ProfileRecord {
                     id: row.get(0)?,
                     label: row.get(1)?,
                     protocol: wire(&protocol).map_err(row_fault)?,
-                    model: row.get(3)?,
-                    base_url: row.get(4)?,
+                    base_url: row.get(3)?,
                     responses_verified: verified != 0,
-                    secret_ref: row.get(6)?,
+                    secret_ref: row.get(5)?,
                     enabled: enabled != 0,
-                    created_at: row.get(8)?,
-                    context_window: row.get(9)?,
-                    max_output_tokens: row.get(10)?,
+                    created_at: row.get(7)?,
+                    models: serde_json::from_str(&models).map_err(|err| {
+                        row_fault(StoreFault(format!("接入点模型列表解析失败:{err}")))
+                    })?,
                 })
             })?;
             rows.collect()
@@ -584,26 +587,24 @@ impl AgentStore for SqliteAgentStore {
 
     fn upsert_profile(&self, profile: &ProfileRecord) -> Result<(), StoreFault> {
         let protocol = wire_string(&profile.protocol)?;
+        let models =
+            serde_json::to_string(&profile.models).map_err(|err| StoreFault(err.to_string()))?;
         self.with_conn(|conn| {
             conn.execute(
-                "INSERT INTO agent_profiles (id,label,protocol,model,base_url,responses_verified,secret_ref,enabled,created_at,
-                   context_window,max_output_tokens)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
-                 ON CONFLICT(id) DO UPDATE SET label=?2, protocol=?3, model=?4, base_url=?5,
-                   responses_verified=?6, secret_ref=?7, enabled=?8,
-                   context_window=?10, max_output_tokens=?11",
+                "INSERT INTO agent_profiles (id,label,protocol,base_url,responses_verified,secret_ref,enabled,created_at,models)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                 ON CONFLICT(id) DO UPDATE SET label=?2, protocol=?3, base_url=?4,
+                   responses_verified=?5, secret_ref=?6, enabled=?7, models=?9",
                 params![
                     profile.id,
                     profile.label,
                     protocol,
-                    profile.model,
                     profile.base_url,
                     profile.responses_verified as i64,
                     profile.secret_ref,
                     profile.enabled as i64,
                     profile.created_at,
-                    profile.context_window,
-                    profile.max_output_tokens
+                    models
                 ],
             )
         })?;
@@ -613,6 +614,33 @@ impl AgentStore for SqliteAgentStore {
     fn delete_profile(&self, id: &str) -> Result<(), StoreFault> {
         self.with_conn(|conn| {
             conn.execute("DELETE FROM agent_profiles WHERE id = ?1", params![id])
+        })?;
+        Ok(())
+    }
+
+    fn default_model(&self) -> Result<Option<ModelSelection>, StoreFault> {
+        self.with_conn(|conn| {
+            conn.query_row(
+                "SELECT profile_id, model FROM agent_default_model WHERE id = 1",
+                [],
+                |row| {
+                    Ok(ModelSelection {
+                        profile_id: row.get(0)?,
+                        model: row.get(1)?,
+                    })
+                },
+            )
+            .optional()
+        })
+    }
+
+    fn set_default_model(&self, selection: &ModelSelection) -> Result<(), StoreFault> {
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO agent_default_model (id, profile_id, model) VALUES (1, ?1, ?2)
+                 ON CONFLICT(id) DO UPDATE SET profile_id = ?1, model = ?2",
+                params![selection.profile_id, selection.model],
+            )
         })?;
         Ok(())
     }

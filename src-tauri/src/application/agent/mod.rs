@@ -7,6 +7,7 @@ pub mod events;
 pub mod hub;
 pub mod lifecycle;
 pub mod local_ops;
+pub mod profiles;
 pub mod prompt;
 pub mod semantic;
 pub mod tool_host;
@@ -17,7 +18,11 @@ pub mod types;
 mod run;
 
 #[cfg(test)]
+mod hub_tests;
+#[cfg(test)]
 mod local_tests;
+#[cfg(test)]
+mod profile_tests;
 #[cfg(test)]
 mod semantic_tests;
 #[cfg(test)]
@@ -32,12 +37,12 @@ use crate::application::connections::ConnectionService;
 use crate::application::ports::SecretStore;
 use crate::application::sessions::SessionService;
 use crate::application::settings::SettingsService;
-use crate::domain::agent::{AgentDomainError, ApprovalDecision, ApprovalMode, MemoryScope};
+use crate::domain::agent::{AgentDomainError, ApprovalDecision, MemoryScope};
 use hub::{ApprovalCenter, RunRegistry, ThreadEventHub};
+pub use lifecycle::ThreadPatch;
 use tool_host::SshToolHost;
 use types::{
-    AgentMemory, AgentStore, LlmGateway, ProfileDraft, ProfileRecord, StoreFault, ThreadRecord,
-    WebSearch, WEB_SEARCH_SECRET_REF,
+    AgentMemory, AgentStore, LlmGateway, StoreFault, ThreadRecord, WebSearch, WEB_SEARCH_SECRET_REF,
 };
 
 /// 新线程的默认标题;首轮自动命名(见 `run::auto_title`)以它为"还没起过名"的判据,
@@ -343,69 +348,6 @@ impl AgentService {
         })
     }
 
-    /// 改标题、审批模式、绑定会话、工作区、模型配置或置顶(None 表示不改)。
-    ///
-    /// 置顶只改 `pinned_at`,不动 `updated_at`:取消置顶后线程按原更新时间
-    /// 回到"最近"组,不会因为置过一次顶就窜到列表最前。
-    ///
-    /// # Errors
-    /// 线程不存在、工作区不存在或存储失败。
-    #[allow(clippy::too_many_arguments)]
-    pub fn update_thread(
-        &self,
-        thread_id: &str,
-        title: Option<String>,
-        approval: Option<ApprovalMode>,
-        bound_session_id: Option<Option<String>>,
-        workspace_id: Option<Option<String>>,
-        profile_id: Option<String>,
-        pinned: Option<bool>,
-    ) -> Result<ThreadRecord, AgentError> {
-        let mut thread = self
-            .store
-            .thread(thread_id)?
-            .ok_or(AgentError::NotFound("对话线程"))?;
-        let touched = title.is_some()
-            || approval.is_some()
-            || bound_session_id.is_some()
-            || workspace_id.is_some()
-            || profile_id.is_some();
-        if let Some(title) = title {
-            if title.trim().is_empty() {
-                return Err(AgentError::Invalid("标题不能为空".into()));
-            }
-            thread.title = title.trim().chars().take(80).collect();
-        }
-        if let Some(mode) = approval {
-            thread.approval = mode;
-        }
-        if let Some(bound) = bound_session_id {
-            thread.bound_session_id = bound;
-        }
-        if let Some(workspace) = workspace_id {
-            if let Some(id) = workspace.as_deref() {
-                if self.workspaces.get(id)?.is_none() {
-                    return Err(AgentError::NotFound("工作区"));
-                }
-            }
-            thread.workspace_id = workspace;
-        }
-        if let Some(profile_id) = profile_id {
-            if self.profile(&profile_id).is_none() {
-                return Err(AgentError::NotFound("模型配置"));
-            }
-            thread.profile_id = profile_id;
-        }
-        if let Some(pinned) = pinned {
-            thread.pinned_at = pinned.then(now_millis);
-        }
-        if touched {
-            thread.updated_at = now_millis();
-        }
-        self.store.upsert_thread(&thread)?;
-        Ok(thread)
-    }
-
     /// 删除线程(级联删除消息与审计,并清掉事件缓冲)。
     ///
     /// # Errors
@@ -509,119 +451,6 @@ impl AgentService {
         self.store.delete_memory(id)?;
         self.forget_memory_index(id);
         Ok(())
-    }
-
-    /// profile 列表(不含密钥)。
-    pub fn profiles(&self) -> Result<Vec<ProfileRecord>, AgentError> {
-        Ok(self.store.profiles()?)
-    }
-
-    /// 查找 profile。
-    pub fn profile(&self, id: &str) -> Option<ProfileRecord> {
-        self.store
-            .profiles()
-            .ok()?
-            .into_iter()
-            .find(|item| item.id == id)
-    }
-
-    /// 该 profile 是否已保存密钥(界面只显示"已保存",永不回显内容)。
-    pub fn profile_key_present(&self, id: &str) -> bool {
-        self.profile(id)
-            .is_some_and(|record| self.profile_key(&record).is_some())
-    }
-
-    /// 取 profile 的领域形态(协议合规校验在此生效)。
-    ///
-    /// # Errors
-    /// 配置不存在或领域校验失败。
-    pub fn profile_domain(
-        &self,
-        id: &str,
-    ) -> Result<crate::domain::agent::ModelProfile, AgentError> {
-        let record = self.profile(id).ok_or(AgentError::NotFound("模型配置"))?;
-        Ok(record.to_domain()?)
-    }
-
-    /// 保存 profile;密钥单独写入凭据存储(AGENTS.md §7)。
-    ///
-    /// 「命中内置预设端点 = 官方已知地址」的业务规则在这里执行:预设端点
-    /// 自动视为协议已确认,免除「先测试再保存」;真正的自定义 Responses
-    /// 地址仍由领域守卫拦下(`to_domain` 校验)。前端同名规则只是交互层
-    /// 预检,本处才是最终约束。
-    ///
-    /// # Errors
-    /// 领域校验失败、密钥写入失败或存储失败。
-    pub fn save_profile(&self, draft: ProfileDraft) -> Result<ProfileRecord, AgentError> {
-        let id = draft.id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        let responses_verified = draft.responses_verified
-            || self
-                .presets
-                .matches(draft.protocol, draft.base_url.as_deref());
-        let record = ProfileRecord {
-            secret_ref: format!("llm:{id}:api_key"),
-            id: id.clone(),
-            label: draft.label,
-            protocol: draft.protocol,
-            model: draft.model,
-            base_url: draft.base_url,
-            responses_verified,
-            enabled: draft.enabled,
-            context_window: draft.context_window,
-            max_output_tokens: draft.max_output_tokens,
-            created_at: self
-                .profile(&id)
-                .map(|existing| existing.created_at)
-                .unwrap_or_else(now_millis),
-        };
-        // 领域校验:自定义网关未确认协议时直接拒绝保存。
-        record.to_domain()?;
-        if let Some(key) = draft.api_key.filter(|value| !value.trim().is_empty()) {
-            self.secrets.put(&record.secret_ref, key.trim())?;
-        }
-        self.store.upsert_profile(&record)?;
-        Ok(record)
-    }
-
-    /// 解析一次「表单当前值」动作要用的密钥:优先本轮填写的,编辑态留空时
-    /// 回落已保存的;两者都没有则报错(探测与拉模型列表共用同一口径)。
-    ///
-    /// # Errors
-    /// 见 [`ProfileKeyFault`];命令层按各自的动作文案翻译成 IPC 错误。
-    pub fn resolve_profile_key(
-        &self,
-        id: Option<&str>,
-        provided_key: Option<&str>,
-    ) -> Result<String, ProfileKeyFault> {
-        if let Some(key) = provided_key
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            return Ok(key.to_owned());
-        }
-        let Some(id) = id else {
-            return Err(ProfileKeyFault::Missing);
-        };
-        let record = self.profile(id).ok_or(ProfileKeyFault::MissingProfile)?;
-        self.profile_key(&record)
-            .ok_or(ProfileKeyFault::NoStoredKey)
-    }
-
-    /// 删除 profile 及其密钥。
-    ///
-    /// # Errors
-    /// 存储或凭据删除失败。
-    pub fn delete_profile(&self, id: &str) -> Result<(), AgentError> {
-        if let Some(record) = self.profile(id) {
-            self.secrets.delete(&record.secret_ref)?;
-        }
-        self.store.delete_profile(id)?;
-        Ok(())
-    }
-
-    /// 读取 profile 的密钥(仅在本机内存中流转,禁止进 IPC 响应与日志)。
-    pub(crate) fn profile_key(&self, record: &ProfileRecord) -> Option<String> {
-        self.secrets.get(&record.secret_ref).ok().flatten()
     }
 
     /// 联网搜索密钥是否已配置(界面只显示"已配置",永不回显内容)。

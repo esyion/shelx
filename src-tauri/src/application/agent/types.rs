@@ -64,6 +64,8 @@ pub struct ThreadRecord {
     pub title: String,
     /// 使用的模型 profile。
     pub profile_id: String,
+    /// 这个对话用的模型(取自 `profile_id` 那个接入点的模型列表;输入框右下角可随时切换)。
+    pub model: String,
     /// 审批模式。
     pub approval: ApprovalMode,
     /// 用户手动绑定的会话(上下文来源;`None` 表示不绑定)。
@@ -134,7 +136,10 @@ pub struct ApprovalRecord {
     pub decided_at: i64,
 }
 
-/// 模型 profile 的持久化形态(密钥只存引用键,AGENTS.md §7)。
+/// 模型接入点的持久化形态(密钥只存引用键,AGENTS.md §7)。
+///
+/// 一个接入点 = 一家提供商的一个端点 + 一把密钥 + 这个端点上用户启用的若干模型;
+/// 「对话用哪个模型」记在线程上([`ThreadRecord::model`]),不在这里。
 #[derive(Debug, Clone)]
 pub struct ProfileRecord {
     /// 配置 ID。
@@ -143,8 +148,6 @@ pub struct ProfileRecord {
     pub label: String,
     /// 协议。
     pub protocol: ProtocolKind,
-    /// 模型名。
-    pub model: String,
     /// 自定义端点。
     pub base_url: Option<String>,
     /// 是否已确认支持要求的协议。
@@ -155,31 +158,38 @@ pub struct ProfileRecord {
     pub enabled: bool,
     /// 创建时间。
     pub created_at: i64,
-    /// 上下文窗口覆盖(tokens);`None` = 用模型目录里的值。
-    pub context_window: Option<u32>,
-    /// 单次回复上限覆盖(tokens);`None` = 用模型目录里的值。
-    pub max_output_tokens: Option<u32>,
+    /// 这个接入点上启用的模型(保序、去重、无空白项;至少一个)。
+    pub models: Vec<String>,
 }
 
 impl ProfileRecord {
-    /// 映射为领域对象;领域校验在此生效(非法配置读不出来也用不了)。
+    /// 映射为「这次运行用 `model`」的领域对象;领域校验在此生效(非法配置读不出来也用不了)。
+    ///
+    /// 调用方必须先确认 `model` 在 [`Self::models`] 里(见 [`Self::offers`])。
     ///
     /// # Errors
     /// 见 [`ModelProfile::new`]。
-    pub fn to_domain(&self) -> Result<ModelProfile, crate::domain::agent::AgentDomainError> {
+    pub fn to_domain(
+        &self,
+        model: &str,
+    ) -> Result<ModelProfile, crate::domain::agent::AgentDomainError> {
         ModelProfile::new(
             crate::domain::agent::ProfileId::new(self.id.clone())?,
             self.label.clone(),
             self.protocol,
-            self.model.clone(),
+            model.to_owned(),
             self.base_url.clone(),
             self.responses_verified,
-        )?
-        .with_limits(self.context_window, self.max_output_tokens)
+        )
+    }
+
+    /// 该模型是否在这个接入点的启用列表里。
+    pub fn offers(&self, model: &str) -> bool {
+        self.models.iter().any(|item| item == model)
     }
 }
 
-/// 保存模型配置的用例入参(接口层校验后传入)。
+/// 保存模型接入点的用例入参(接口层校验后传入)。
 #[derive(Debug, Clone)]
 pub struct ProfileDraft {
     /// 已有配置 ID;`None` 表示新建。
@@ -188,8 +198,6 @@ pub struct ProfileDraft {
     pub label: String,
     /// 协议。
     pub protocol: crate::domain::agent::ProtocolKind,
-    /// 模型名。
-    pub model: String,
     /// 自定义端点。
     pub base_url: Option<String>,
     /// 是否已确认支持要求的协议。
@@ -198,10 +206,18 @@ pub struct ProfileDraft {
     pub api_key: Option<String>,
     /// 是否启用。
     pub enabled: bool,
-    /// 上下文窗口覆盖(tokens);`None` = 用模型目录里的值。
-    pub context_window: Option<u32>,
-    /// 单次回复上限覆盖(tokens);`None` = 用模型目录里的值。
-    pub max_output_tokens: Option<u32>,
+    /// 要启用的模型(应用层负责去重、去空白)。
+    pub models: Vec<String>,
+}
+
+/// 「接入点 + 模型」的二元组:默认模型与对话选模共用这一个形态。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelSelection {
+    /// 接入点 ID。
+    pub profile_id: String,
+    /// 模型名(该接入点启用列表里的一项)。
+    pub model: String,
 }
 
 /// 新建线程的入参(应用层用例形态,DTO 校验在接口层完成)。
@@ -209,8 +225,8 @@ pub struct ProfileDraft {
 pub struct NewThread {
     /// 标题;为空时由应用层给默认标题。
     pub title: String,
-    /// profile ID。
-    pub profile_id: String,
+    /// 接入点 ID 与模型:两者都给则用这一组;都不给则回落默认模型;只给一个属于入参错误。
+    pub selection: Option<ModelSelection>,
     /// 审批模式。
     pub approval: ApprovalMode,
     /// 绑定会话。
@@ -418,6 +434,10 @@ pub trait AgentStore: Send + Sync {
     fn upsert_profile(&self, profile: &ProfileRecord) -> Result<(), StoreFault>;
     /// 删除 profile。
     fn delete_profile(&self, id: &str) -> Result<(), StoreFault>;
+    /// 读取默认模型(接入点 ID + 模型);没设过为 `None`。
+    fn default_model(&self) -> Result<Option<ModelSelection>, StoreFault>;
+    /// 写入默认模型(单行,整体替换)。
+    fn set_default_model(&self, selection: &ModelSelection) -> Result<(), StoreFault>;
     /// 写入命名空间下的对象(对话日志与消息附件共用一张表,按 `space` 隔离)。
     fn store_put(&self, space: &str, name: &str, bytes: &[u8]) -> Result<(), StoreFault>;
     /// 读取命名空间下的对象;不存在返回 `None`。

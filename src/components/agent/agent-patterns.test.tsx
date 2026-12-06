@@ -17,7 +17,13 @@
  *     抬头的台数合并成一枚键,点开才见主机清单,不再单列"在线会话"计数徽章。
  */
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AgentThread,
@@ -52,6 +58,13 @@ const api = vi.hoisted(() => ({
 
 vi.mock("@/app/api", () => api);
 
+const routerPush = vi.hoisted(() => vi.fn());
+// 模型菜单空态里有「去设置添加」的跳转,组件测试不需要真的路由器。
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: routerPush }),
+  usePathname: () => "/",
+}));
+
 /** 一条执行成功的审计行。 */
 const okAudit = {
   id: "c1",
@@ -59,7 +72,7 @@ const okAudit = {
   toolName: "exec",
   category: "read_only",
   connId: "k1",
-  argsJson: "{\"argv\":[\"df\",\"-h\"]}",
+  argsJson: '{"argv":["df","-h"]}',
   status: "ok",
   approval: null,
   outputExcerpt: "/dev/sda1 50G 48G 2G 96% /",
@@ -73,7 +86,7 @@ const deniedAudit = {
   toolName: "write_file",
   category: "mutating",
   connId: "k1",
-  argsJson: "{\"path\":\"/etc/hosts\"}",
+  argsJson: '{"path":"/etc/hosts"}',
   status: "denied",
   approval: "denied",
   outputExcerpt: null,
@@ -86,7 +99,7 @@ const approval = {
   threadId: "t1",
   toolName: "exec",
   category: "mutating",
-  argsJson: "{\"argv\":[\"systemctl\",\"restart\",\"nginx\"]}",
+  argsJson: '{"argv":["systemctl","restart","nginx"]}',
   reason: "这一步会改动服务器",
   targets: [
     { connId: "k1", connName: "web-01" },
@@ -104,10 +117,8 @@ beforeEach(() => {
       protocols: ["openai_responses", "anthropic_messages"],
       approvalDecisions: ["denied", "allowed_once", "allowed_always"],
       memoryScopes: ["global", "connection"],
-      profileLimits: {
-        contextWindow: { min: 1_000, max: 10_000_000 },
-        maxOutputTokens: { min: 1, max: 10_000_000 },
-      },
+      presetCategories: [],
+      errorRawPrefix: "原始返回:",
     },
   });
   // 连接树只用来把 connId 翻成用户起的名字。
@@ -187,7 +198,13 @@ describe("思维链(Chain of Thought)", () => {
   /** 按给定运行状态渲染思维链。 */
   function view(overrides: Partial<Parameters<typeof ChainOfThought>[0]> = {}) {
     return render(
-      <ChainOfThought steps={steps} running activity="正在执行命令" terminal={null} {...overrides} />,
+      <ChainOfThought
+        steps={steps}
+        running
+        activity="正在执行命令"
+        terminal={null}
+        {...overrides}
+      />,
     );
   }
 
@@ -204,7 +221,9 @@ describe("思维链(Chain of Thought)", () => {
 
   it("运行中摘要展开、步骤先收成一行,点开才看到入参", () => {
     const { container } = view();
-    const panels = container.querySelectorAll("[data-slot=trace-collapsible-content]");
+    const panels = container.querySelectorAll(
+      "[data-slot=trace-collapsible-content]",
+    );
     // 第一块是摘要(展开),第二块是那一步的明细(默认收起)。
     expect(panels[0]?.hasAttribute("hidden")).toBe(false);
     expect(panels[1]?.hasAttribute("hidden")).toBe(true);
@@ -218,7 +237,9 @@ describe("思维链(Chain of Thought)", () => {
   it("内部枚举原值与工具名不进界面正文", () => {
     cleanup();
     const { container } = view({ running: false, activity: null });
-    expect(container.textContent).not.toMatch(/reasoning_delta|target_state|awaiting_approval/);
+    expect(container.textContent).not.toMatch(
+      /reasoning_delta|target_state|awaiting_approval/,
+    );
     expect(container.textContent).not.toContain("exec");
     expect(container.textContent).not.toContain("tail_log");
   });
@@ -288,7 +309,13 @@ describe("待批准(每台一个 Item + ToggleGroup)", () => {
 describe("上下文用量(Context pattern)", () => {
   it("有窗口时报百分比,分母是模型窗口", () => {
     cleanup();
-    render(<ContextUsage used={400} contextWindow={1000} usage={{ totalTokens: 400 }} />);
+    render(
+      <ContextUsage
+        used={400}
+        contextWindow={1000}
+        usage={{ totalTokens: 400 }}
+      />,
+    );
     expect(screen.getByText("40%")).toBeTruthy();
   });
 
@@ -307,7 +334,9 @@ describe("上下文用量(Context pattern)", () => {
 
   it("还没有用量时整块不渲染,不留空壳", () => {
     cleanup();
-    const { container } = render(<ContextUsage used={0} contextWindow={1000} />);
+    const { container } = render(
+      <ContextUsage used={0} contextWindow={1000} />,
+    );
     expect(container.textContent).toBe("");
   });
 });
@@ -321,6 +350,7 @@ describe("对话输入区(ThreadComposer)", () => {
         busy={false}
         runningId={null}
         profileId=""
+        model=""
         approvalMode="read_only_auto"
         workspaceId={null}
         used={0}
@@ -340,6 +370,7 @@ describe("对话输入区(ThreadComposer)", () => {
         busy
         runningId="r1"
         profileId=""
+        model=""
         approvalMode="read_only_auto"
         workspaceId={null}
         used={400}
@@ -358,32 +389,36 @@ describe("对话输入区(ThreadComposer)", () => {
         busy={false}
         runningId={null}
         profileId=""
+        model=""
         approvalMode="read_only_auto"
         workspaceId={null}
         used={0}
         contextWindow={1000}
       />,
     );
-    const textarea = screen.getByLabelText("向 Agent 提问") as HTMLTextAreaElement;
+    const textarea = screen.getByLabelText(
+      "向 Agent 提问",
+    ) as HTMLTextAreaElement;
     expect(textarea.placeholder).toBe("Enter 发送，Shift+Enter 换行");
     expect(screen.queryByText(/Enter 发送/)).toBeNull();
   });
 });
 
 describe("输入区的模型选择(Model Selector pattern)", () => {
-  /** 两档接入点:p1 是线程当前选中的,p2 用来验证切换。 */
+  /** 两个接入点、三个模型:对话记住自己用的是哪一个。 */
   const profiles = [
-    { id: "p1", label: "Gem", model: "glm-5.3" },
-    { id: "p2", label: "Gem", model: "glm-5.2" },
+    { id: "p1", label: "智谱", models: ["glm-5.3", "glm-5.4"], enabled: true },
+    { id: "p2", label: "Kimi", models: ["kimi-k3"], enabled: true },
   ] as unknown as AgentProfile[];
 
-  function renderComposer(): void {
+  function renderComposer(profileId = "p1", model = "glm-5.3"): void {
     render(
       <ThreadComposer
         threadId="t1"
         busy={false}
         runningId={null}
-        profileId="p1"
+        profileId={profileId}
+        model={model}
         approvalMode="read_only_auto"
         workspaceId={null}
         used={0}
@@ -392,28 +427,131 @@ describe("输入区的模型选择(Model Selector pattern)", () => {
     );
   }
 
-  it("键上回显线程当前选中的接入点", () => {
+  it("键上回显线程当前选中的模型名", () => {
     cleanup();
     useAgentStore.setState({ profiles });
     renderComposer();
-    expect(screen.getByRole("button", { name: "Gem/glm-5.3" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "glm-5.3" })).toBeTruthy();
   });
 
-  it("菜单列出全部接入点,选中即按线程落库", async () => {
+  it("菜单按接入点分组列出全部模型,选中即按线程落库(接入点与模型成对)", async () => {
     cleanup();
     useAgentStore.setState({ profiles });
     api.updateAgentThread.mockResolvedValue({ id: "t1" });
     api.getAgentThread.mockResolvedValue(null);
     renderComposer();
-    fireEvent.click(screen.getByRole("button", { name: "Gem/glm-5.3" }));
-    const option = await screen.findByRole("menuitemradio", { name: "Gem/glm-5.2" });
-    expect(screen.getAllByRole("menuitemradio")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "glm-5.3" }));
+    const option = await screen.findByRole("menuitemradio", {
+      name: "kimi-k3",
+    });
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(3);
     fireEvent.click(option);
     await waitFor(() =>
       expect(api.updateAgentThread).toHaveBeenCalledWith(
-        expect.objectContaining({ threadId: "t1", profileId: "p2" }),
+        expect.objectContaining({
+          threadId: "t1",
+          selection: { profileId: "p2", model: "kimi-k3" },
+        }),
       ),
     );
+    // 选完菜单就收起,不挡着输入区。
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("同名模型出现在多个接入点下时,键上带接入点名", () => {
+    cleanup();
+    useAgentStore.setState({
+      profiles: [
+        ...profiles,
+        { id: "p3", label: "火山方舟", models: ["glm-5.3"], enabled: true },
+      ] as unknown as AgentProfile[],
+    });
+    renderComposer();
+    expect(screen.getByRole("button", { name: "智谱 / glm-5.3" })).toBeTruthy();
+  });
+
+  it("对话原来用的模型已被移出接入点:键上如实提示重新选择,不装作正常", () => {
+    cleanup();
+    useAgentStore.setState({
+      profiles: [
+        { id: "p1", label: "智谱", models: ["glm-5.4"], enabled: true },
+      ],
+    } as unknown as Parameters<typeof useAgentStore.setState>[0]);
+    renderComposer();
+    const button = screen.getByRole("button", { name: "选择模型" });
+    expect(button.getAttribute("title")).toContain("已不可用");
+  });
+
+  it("停用的接入点不出现在候选里", async () => {
+    cleanup();
+    useAgentStore.setState({
+      profiles: profiles.map((profile) =>
+        profile.id === "p2" ? { ...profile, enabled: false } : profile,
+      ),
+    });
+    renderComposer();
+    fireEvent.click(screen.getByRole("button", { name: "glm-5.3" }));
+    await screen.findByRole("menuitemradio", { name: "glm-5.4" });
+    expect(screen.queryByRole("menuitemradio", { name: "kimi-k3" })).toBeNull();
+  });
+});
+
+describe("发送的前置条件与输入保留", () => {
+  const profiles = [
+    { id: "p1", label: "智谱", models: ["glm-5.4"], enabled: true },
+  ] as unknown as AgentProfile[];
+
+  function renderComposer(): HTMLElement {
+    render(
+      <ThreadComposer
+        threadId="t1"
+        busy={false}
+        runningId={null}
+        profileId="p1"
+        model="glm-5.3"
+        approvalMode="read_only_auto"
+        workspaceId={null}
+        used={0}
+        contextWindow={1000}
+      />,
+    );
+    return screen.getByLabelText("向 Agent 提问");
+  }
+
+  it("对话选的模型已不在接入点里:打完字发送键也按着,并说明原因", () => {
+    cleanup();
+    useAgentStore.setState({ profiles });
+    fireEvent.change(renderComposer(), { target: { value: "看看磁盘" } });
+    const send = screen.getByLabelText("发送") as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    expect(send.getAttribute("title")).toContain("重新选择模型");
+  });
+
+  it("发送被拒绝时输入留在框里;受理了才清空", async () => {
+    cleanup();
+    const send = vi.fn().mockResolvedValue(false);
+    useAgentStore.setState({ profiles, send });
+    const textarea = renderComposer();
+    fireEvent.change(textarea, { target: { value: "看看磁盘" } });
+    const form = textarea.closest("form") as HTMLFormElement;
+    fireEvent.submit(form);
+    await waitFor(() => expect(send).toHaveBeenCalledWith("看看磁盘"));
+    expect((textarea as HTMLTextAreaElement).value).toBe("看看磁盘");
+    send.mockResolvedValue(true);
+    fireEvent.submit(form);
+    await waitFor(() => expect((textarea as HTMLTextAreaElement).value).toBe(""));
+  });
+
+  it("一个可用接入点都没有:模型菜单给出「去设置添加」,不是空列表", async () => {
+    cleanup();
+    routerPush.mockClear();
+    useAgentStore.setState({ profiles: [] });
+    renderComposer();
+    fireEvent.click(screen.getByRole("button", { name: "选择模型" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /去「设置 → AI → 模型配置」添加/ }),
+    );
+    expect(routerPush).toHaveBeenCalledWith("/settings/ai/models");
   });
 });
 
@@ -422,7 +560,10 @@ describe("输入区的模式切换(审批档位)", () => {
   const approvalSpec: SettingSpec = {
     default: "read_only_auto",
     group: "agent",
-    kind: { kind: "enum", options: ["read_only_auto", "all_confirm", "read_only_only"] },
+    kind: {
+      kind: "enum",
+      options: ["read_only_auto", "all_confirm", "read_only_only"],
+    },
     path: "agent.approvalMode",
     unit: null,
   };
@@ -434,6 +575,7 @@ describe("输入区的模式切换(审批档位)", () => {
         busy={false}
         runningId={null}
         profileId=""
+        model=""
         approvalMode="read_only_auto"
         workspaceId={null}
         used={0}
@@ -446,7 +588,9 @@ describe("输入区的模式切换(审批档位)", () => {
     cleanup();
     useSettingsStore.setState({ schema: [approvalSpec] });
     renderComposer();
-    expect(screen.getByRole("button", { name: "只读自动,改动需批准" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "只读自动,改动需批准" }),
+    ).toBeTruthy();
   });
 
   it("窄面板退化为档位图标:短标签让位,完整说明不丢", () => {
@@ -469,8 +613,12 @@ describe("输入区的模式切换(审批档位)", () => {
     api.updateAgentThread.mockResolvedValue({ id: "t1" });
     api.getAgentThread.mockResolvedValue(null);
     renderComposer();
-    fireEvent.click(screen.getByRole("button", { name: "只读自动,改动需批准" }));
-    const option = await screen.findByRole("menuitemradio", { name: /每一步都要批准/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: "只读自动,改动需批准" }),
+    );
+    const option = await screen.findByRole("menuitemradio", {
+      name: /每一步都要批准/,
+    });
     const items = screen.getAllByRole("menuitemradio");
     expect(items).toHaveLength(3);
     expect(items.every((item) => item.querySelector("svg"))).toBe(true);
@@ -478,7 +626,10 @@ describe("输入区的模式切换(审批档位)", () => {
     fireEvent.click(option);
     await waitFor(() =>
       expect(api.updateAgentThread).toHaveBeenCalledWith(
-        expect.objectContaining({ threadId: "t1", approvalMode: "all_confirm" }),
+        expect.objectContaining({
+          threadId: "t1",
+          approvalMode: "all_confirm",
+        }),
       ),
     );
   });
@@ -493,7 +644,12 @@ describe("对话切换(Thread Selector pattern)", () => {
   it("键上回显当前线程标题,不再另立一行面板大标题", () => {
     cleanup();
     render(
-      <ThreadSelector threads={threads} activeThreadId="t1" onSelect={() => undefined} onOpenArchived={() => undefined} />,
+      <ThreadSelector
+        threads={threads}
+        activeThreadId="t1"
+        onSelect={() => undefined}
+        onOpenArchived={() => undefined}
+      />,
     );
     expect(screen.getByRole("button", { name: /排查 web-01/ })).toBeTruthy();
   });
@@ -501,9 +657,18 @@ describe("对话切换(Thread Selector pattern)", () => {
   it("菜单列出全部对话并给相对时间,选中即切换", async () => {
     cleanup();
     const onSelect = vi.fn();
-    render(<ThreadSelector threads={threads} activeThreadId="t1" onSelect={onSelect} onOpenArchived={() => undefined} />);
+    render(
+      <ThreadSelector
+        threads={threads}
+        activeThreadId="t1"
+        onSelect={onSelect}
+        onOpenArchived={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: /排查 web-01/ }));
-    const option = await screen.findByRole("menuitemradio", { name: /全量磁盘巡检/ });
+    const option = await screen.findByRole("menuitemradio", {
+      name: /全量磁盘巡检/,
+    });
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(2);
     // 行的次要文本是相对时间,不是绝对时间戳。
     expect(screen.getByText("3 分钟前")).toBeTruthy();
@@ -515,15 +680,33 @@ describe("对话切换(Thread Selector pattern)", () => {
   it("行上给管理三键,点它们只做自己的事,不切换对话", async () => {
     cleanup();
     const onSelect = vi.fn();
-    render(<ThreadSelector threads={threads} activeThreadId="t1" onSelect={onSelect} onOpenArchived={() => undefined} />);
+    render(
+      <ThreadSelector
+        threads={threads}
+        activeThreadId="t1"
+        onSelect={onSelect}
+        onOpenArchived={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: /排查 web-01/ }));
     await screen.findByRole("menuitemradio", { name: /全量磁盘巡检/ });
-    expect(screen.getByRole("button", { name: "置顶「全量磁盘巡检」" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "重命名「全量磁盘巡检」" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "删除「全量磁盘巡检」" })).toBeTruthy();
-    api.updateAgentThread.mockResolvedValue({ ...threads[1], pinnedAt: Date.now() });
+    expect(
+      screen.getByRole("button", { name: "置顶「全量磁盘巡检」" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "重命名「全量磁盘巡检」" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "删除「全量磁盘巡检」" }),
+    ).toBeTruthy();
+    api.updateAgentThread.mockResolvedValue({
+      ...threads[1],
+      pinnedAt: Date.now(),
+    });
     api.getAgentThread.mockResolvedValue(null);
-    fireEvent.click(screen.getByRole("button", { name: "置顶「全量磁盘巡检」" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "置顶「全量磁盘巡检」" }),
+    );
     await waitFor(() =>
       expect(api.updateAgentThread).toHaveBeenCalledWith(
         expect.objectContaining({ threadId: "t2", pinned: true }),
@@ -539,7 +722,12 @@ describe("对话切换(Thread Selector pattern)", () => {
       threads[0],
     ] as unknown as AgentThread[];
     const { rerender } = render(
-      <ThreadSelector threads={pinned} activeThreadId="t1" onSelect={() => undefined} onOpenArchived={() => undefined} />,
+      <ThreadSelector
+        threads={pinned}
+        activeThreadId="t1"
+        onSelect={() => undefined}
+        onOpenArchived={() => undefined}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: /排查 web-01/ }));
     await screen.findByRole("menuitemradio", { name: /全量磁盘巡检/ });
@@ -548,17 +736,31 @@ describe("对话切换(Thread Selector pattern)", () => {
     // 两组标签都在,单组标题「切换对话」不再出现。
     expect(screen.queryByText("切换对话")).toBeNull();
     rerender(
-      <ThreadSelector threads={threads} activeThreadId="t1" onSelect={() => undefined} onOpenArchived={() => undefined} />,
+      <ThreadSelector
+        threads={threads}
+        activeThreadId="t1"
+        onSelect={() => undefined}
+        onOpenArchived={() => undefined}
+      />,
     );
     expect(screen.getByText("切换对话")).toBeTruthy();
   });
 
   it("重命名走弹窗:保存按线程落库,失败保留输入并回显错误", async () => {
     cleanup();
-    render(<ThreadSelector threads={threads} activeThreadId="t1" onSelect={() => undefined} onOpenArchived={() => undefined} />);
+    render(
+      <ThreadSelector
+        threads={threads}
+        activeThreadId="t1"
+        onSelect={() => undefined}
+        onOpenArchived={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: /排查 web-01/ }));
     await screen.findByRole("menuitemradio", { name: /全量磁盘巡检/ });
-    fireEvent.click(screen.getByRole("button", { name: "重命名「全量磁盘巡检」" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "重命名「全量磁盘巡检」" }),
+    );
     const input = await screen.findByLabelText("对话名");
     expect((input as HTMLInputElement).value).toBe("全量磁盘巡检");
     fireEvent.change(input, { target: { value: "全量磁盘巡检(补)" } });
@@ -582,10 +784,19 @@ describe("对话切换(Thread Selector pattern)", () => {
 
   it("删除先说清连带后果,确认才落库,取消不动", async () => {
     cleanup();
-    render(<ThreadSelector threads={threads} activeThreadId="t1" onSelect={() => undefined} onOpenArchived={() => undefined} />);
+    render(
+      <ThreadSelector
+        threads={threads}
+        activeThreadId="t1"
+        onSelect={() => undefined}
+        onOpenArchived={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: /排查 web-01/ }));
     await screen.findByRole("menuitemradio", { name: /全量磁盘巡检/ });
-    fireEvent.click(screen.getByRole("button", { name: "删除「全量磁盘巡检」" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "删除「全量磁盘巡检」" }),
+    );
     expect(
       await screen.findByText(/消息、运行记录、操作审计与记忆日志会一并删除/),
     ).toBeTruthy();
@@ -593,14 +804,20 @@ describe("对话切换(Thread Selector pattern)", () => {
     expect(screen.queryByText(/正在查看的对话/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "取消" }));
     expect(api.deleteAgentThread).not.toHaveBeenCalled();
-    // 取消后菜单已收起(弹窗接管时菜单让位),重新打开再删当前正在查看的对话。
+    // 取消后弹窗与菜单都已收起(两者都是动画结束后才卸载,要等),重新打开再删当前正在查看的对话。
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /排查 web-01/ }));
     await screen.findByRole("menuitemradio", { name: /排查 web-01/ });
-    fireEvent.click(screen.getByRole("button", { name: "删除「排查 web-01」" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "删除「排查 web-01」" }),
+    );
     expect(await screen.findByText(/回到未选中状态/)).toBeTruthy();
     api.deleteAgentThread.mockResolvedValueOnce(undefined);
     fireEvent.click(screen.getByRole("button", { name: "删除" }));
-    await waitFor(() => expect(api.deleteAgentThread).toHaveBeenCalledWith("t1"));
+    await waitFor(() =>
+      expect(api.deleteAgentThread).toHaveBeenCalledWith("t1"),
+    );
   });
 });
 
@@ -620,7 +837,12 @@ describe("对话抬头(台数合并成一枚键)", () => {
     cleanup();
     useSessionsStore.setState({ byId: {} });
     render(
-      <ThreadHeader threadId="t1" snapshot={snapshot} targets={targets} scopeError={null} />,
+      <ThreadHeader
+        threadId="t1"
+        snapshot={snapshot}
+        targets={targets}
+        scopeError={null}
+      />,
     );
     const trigger = screen.getByRole("button", { name: /可操作 2 台/ });
     expect(screen.queryByText(/在线会话/)).toBeNull();
@@ -635,7 +857,12 @@ describe("对话抬头(台数合并成一枚键)", () => {
   it("清单读取失败时键上如实说明,不点开一个空壳", () => {
     cleanup();
     render(
-      <ThreadHeader threadId="t1" snapshot={snapshot} targets={[]} scopeError="连接树为空" />,
+      <ThreadHeader
+        threadId="t1"
+        snapshot={snapshot}
+        targets={[]}
+        scopeError="连接树为空"
+      />,
     );
     expect(screen.getByText(/服务器列表读取失败：连接树为空/)).toBeTruthy();
   });

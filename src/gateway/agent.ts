@@ -16,15 +16,16 @@ import type {
   ApprovalDto,
   ApprovalMode,
   AuditDto,
+  DefaultModelDto,
   ListModelsRequestDto,
-  ModelWindowDto,
   ProbeDto,
-  ProviderPresetDto,
+  ProviderFamilyDto,
   RemoteModelDto,
   SaveWebSearchKeyRequestDto,
   SearchConversationsRequestDto,
   SendAcceptedDto,
   SemanticStatusDto,
+  SetDefaultModelRequestDto,
   TargetDto,
   TargetScope,
   TestProfileRequestDto,
@@ -39,6 +40,9 @@ import type {
 } from "@/types";
 import { invokeUnwrapped } from "./tauri";
 
+/** 「接入点 + 模型」二元组:默认模型与对话选模共用这一形状。 */
+export type ModelSelection = Pick<DefaultModelDto, "profileId" | "model">;
+
 /** 线程列表(未归档)。 */
 export function listAgentThreads(): Promise<AgentThread[]> {
   return invokeUnwrapped("list_agent_threads");
@@ -49,9 +53,12 @@ export function getAgentThread(threadId: string): Promise<ThreadSnapshotDto> {
   return invokeUnwrapped("get_agent_thread", { request: { threadId } });
 }
 
-/** 新建线程(取或建唯一草稿:已有「未发送」对话时后端原样返回它)。 */
+/**
+ * 新建线程(取或建唯一草稿:已有「未发送」对话时后端原样返回它)。
+ * `selection` 不传 = 用默认模型起步。
+ */
 export function createAgentThread(request: {
-  profileId: string;
+  selection?: ModelSelection;
   title?: string;
   approvalMode?: ApprovalMode;
   boundSessionId?: string | null;
@@ -60,7 +67,8 @@ export function createAgentThread(request: {
   return invokeUnwrapped("create_agent_thread", {
     request: {
       title: request.title ?? "",
-      profileId: request.profileId,
+      profileId: request.selection?.profileId ?? null,
+      model: request.selection?.model ?? null,
       approvalMode: request.approvalMode ?? null,
       boundSessionId: request.boundSessionId ?? null,
       workspaceId: request.workspaceId ?? null,
@@ -68,14 +76,14 @@ export function createAgentThread(request: {
   });
 }
 
-/** 修改线程(标题 / 审批档 / 绑定 / 工作区 / 模型配置 / 置顶)。 */
+/** 修改线程(标题 / 审批档 / 绑定 / 工作区 / 模型 / 置顶)。 */
 export function updateAgentThread(request: {
   threadId: string;
   title?: string;
   approvalMode?: ApprovalMode;
   boundSessionId?: string | null;
   workspaceId?: string | null;
-  profileId?: string;
+  selection?: ModelSelection;
   pinned?: boolean;
 }): Promise<AgentThread> {
   return invokeUnwrapped("update_agent_thread", {
@@ -85,7 +93,8 @@ export function updateAgentThread(request: {
       approvalMode: request.approvalMode ?? null,
       boundSessionId: request.boundSessionId ?? null,
       workspaceId: request.workspaceId ?? null,
-      profileId: request.profileId ?? null,
+      profileId: request.selection?.profileId ?? null,
+      model: request.selection?.model ?? null,
       pinned: request.pinned ?? null,
     },
   });
@@ -219,14 +228,21 @@ export function upsertAgentProfile(request: UpsertProfileRequestDto): Promise<Ag
   return invokeUnwrapped("upsert_agent_profile", { request });
 }
 
-/** 查模型目录里该模型的窗口事实(接入点表单自动带出;目录没有则 known=false)。 */
-export function lookupAgentModel(model: string): Promise<ModelWindowDto> {
-  return invokeUnwrapped("lookup_agent_model", { request: { model } });
-}
-
 /** 删除模型接入点(同时清除密钥)。 */
 export function deleteAgentProfile(id: string): Promise<void> {
   return invokeUnwrapped("delete_agent_profile", { request: { id } });
+}
+
+/** 生效的默认模型(没设过、或设过的已失效时,后端给第一个可用的;一个都没有为 null)。 */
+export function getDefaultModel(): Promise<DefaultModelDto | null> {
+  return invokeUnwrapped("get_default_model");
+}
+
+/** 设置默认模型(必须是已启用、已保存密钥的接入点启用列表里的一个模型)。 */
+export function setDefaultModel(
+  request: SetDefaultModelRequestDto,
+): Promise<DefaultModelDto> {
+  return invokeUnwrapped("set_default_model", { request });
 }
 
 /** 测试接入点协议(直接对表单当前值发一次最小补全,不落库)。 */
@@ -236,13 +252,13 @@ export function testAgentProfile(
   return invokeUnwrapped("test_agent_profile", { request });
 }
 
-/** 界面候选枚举(协议、批准决策、记忆作用域),取值全部来自后端。 */
+/** 界面候选枚举(协议、批准决策、记忆作用域、提供商分类),取值全部来自后端。 */
 export function listAgentEnums(): Promise<AgentEnumsDto> {
   return invokeUnwrapped("list_agent_enums");
 }
 
-/** 内置提供商预设列表(端点事实来自各家官方文档;不落库)。 */
-export function listProviderPresets(): Promise<ProviderPresetDto[]> {
+/** 内置提供商(厂商一家一行,套餐 × 地区是版本;端点事实来自各家官方文档;不落库)。 */
+export function listProviderPresets(): Promise<ProviderFamilyDto[]> {
   return invokeUnwrapped("list_provider_presets");
 }
 

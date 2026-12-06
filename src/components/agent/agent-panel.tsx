@@ -26,7 +26,13 @@ import { listPendingApprovals } from "@/app/api";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import {
   Item,
   ItemActions,
@@ -35,6 +41,7 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item";
+import { ServiceErrorText } from "@/components/service-error-text";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toolActionLabel, WARNING_CARD_CLASS } from "@/lib/agent-events";
 import { useAgentStore } from "@/stores/agent";
@@ -77,7 +84,12 @@ export function AgentPanel() {
 
   /** 配置好可用接入点后自动撤掉指引,不用手动关。 */
   useEffect(() => {
-    if (profiles.some((profile) => profile.enabled && profile.hasKey)) {
+    if (
+      profiles.some(
+        (profile) =>
+          profile.enabled && profile.hasKey && profile.models.length > 0,
+      )
+    ) {
       setNeedProfile(false);
     }
   }, [profiles]);
@@ -90,7 +102,9 @@ export function AgentPanel() {
       try {
         const pending = await listPendingApprovals();
         if (active)
-          setElsewhere(pending.filter((item) => item.threadId !== activeThreadId));
+          setElsewhere(
+            pending.filter((item) => item.threadId !== activeThreadId),
+          );
       } catch {
         // 轮询失败保留上一次结果:当前线程的待批准卡片仍由快照渲染。
       }
@@ -103,15 +117,18 @@ export function AgentPanel() {
     };
   }, [open, activeThreadId]);
 
-  /** 新建对话(需先有配好密钥的接入点;没有就指引去设置页,不在这里报死)。 */
+  /** 新建对话(用默认模型起步;一个可用模型都没有就指引去设置页,不在这里报死)。 */
   async function create(): Promise<void> {
-    const usable = profiles.find((profile) => profile.enabled && profile.hasKey);
+    const usable = profiles.some(
+      (profile) =>
+        profile.enabled && profile.hasKey && profile.models.length > 0,
+    );
     if (!usable) {
       setNeedProfile(true);
       return;
     }
     setTab("chat");
-    await createThread(usable.id);
+    await createThread();
   }
 
   if (!open) return null;
@@ -147,7 +164,7 @@ export function AgentPanel() {
             className="shrink-0"
             aria-label="新对话"
             title={creating ? "正在创建…" : "新对话"}
-            disabled={creating}
+            disabled={creating || loading}
             onClick={() => void create()}
           >
             <Plus />
@@ -164,13 +181,21 @@ export function AgentPanel() {
         </div>
       </header>
 
-      <ArchivedThreadsDialog open={archivedOpen} onOpenChange={setArchivedOpen} />
-      <ConversationSearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
+      <ArchivedThreadsDialog
+        open={archivedOpen}
+        onOpenChange={setArchivedOpen}
+      />
+      <ConversationSearchDialog
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 pb-4 pt-3">
         {error && !(tab === "chat" && activeThreadId) && (
           <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription>
+              <ServiceErrorText text={error} />
+            </AlertDescription>
             <AlertAction>
               <Button size="sm" variant="outline" onClick={dismissError}>
                 知道了
@@ -214,7 +239,8 @@ export function AgentPanel() {
         {needProfile && (
           <Alert>
             <AlertDescription>
-              还没有可用的模型接入点:先到 设置 → AI → 模型配置 添加并填好密钥,再回来新建对话。
+              还没有可用的模型接入点:先到 设置 → AI → 模型配置
+              添加并填好密钥,再回来新建对话。
             </AlertDescription>
             <AlertAction>
               <Button
@@ -228,7 +254,11 @@ export function AgentPanel() {
           </Alert>
         )}
 
-        <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-3">
+        <Tabs
+          value={tab}
+          onValueChange={setTab}
+          className="flex min-h-0 flex-1 flex-col gap-3"
+        >
           <TabsList>
             <TabsTrigger value="chat">对话</TabsTrigger>
             <TabsTrigger value="audit">操作记录</TabsTrigger>
@@ -237,15 +267,31 @@ export function AgentPanel() {
             {activeThreadId ? (
               <AgentThread threadId={activeThreadId} />
             ) : (
-              <Empty>
+              <Empty className="pt-6">
                 <EmptyHeader>
                   <EmptyTitle>
-                    {loading ? "正在加载…" : "还没有选择对话"}
+                    {loading ? "正在加载…" : "选一个对话继续,或新建一个"}
                   </EmptyTitle>
-                  <EmptyDescription>
-
-                  </EmptyDescription>
+                  {!loading && (
+                    <EmptyDescription>
+                      告诉 AI
+                      你要排查什么,它会在你选定的服务器上动手;新对话用默认模型,
+                      输入框右下角可以随时切换。
+                    </EmptyDescription>
+                  )}
                 </EmptyHeader>
+                {!loading && (
+                  <EmptyContent>
+                    <Button
+                      size="sm"
+                      disabled={creating || loading}
+                      onClick={() => void create()}
+                    >
+                      <Plus data-icon="inline-start" />
+                      新对话
+                    </Button>
+                  </EmptyContent>
+                )}
               </Empty>
             )}
           </TabsContent>

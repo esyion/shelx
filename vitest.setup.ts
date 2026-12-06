@@ -15,3 +15,13 @@ if (typeof globalThis.ResizeObserver === "undefined") {
     configurable: true,
   });
 }
+
+// jsdom 也没有 Element.getAnimations;shadcn 的 ScrollArea(Base UI)挂载后会等子树动画
+// 结束再重算滚动条,缺了它每次挂载都抛未捕获异常。没有动画可等,返回空列表即可。
+if (typeof Element.prototype.getAnimations === "undefined") {
+  Object.defineProperty(Element.prototype, "getAnimations", {
+    value: () => [],
+    writable: true,
+    configurable: true,
+  });
+}

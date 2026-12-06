@@ -71,6 +71,7 @@ fn thread(id: &str, title: &str) -> ThreadRecord {
         id: id.to_owned(),
         title: title.to_owned(),
         profile_id: "p1".into(),
+        model: "test-model".into(),
         approval: ApprovalMode::ReadOnlyAuto,
         bound_session_id: None,
         workspace_id: None,

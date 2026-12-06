@@ -13,11 +13,12 @@ import type {
   AgentStreamFragment,
   AgentThread,
   ApprovalChoice,
+  DefaultModelDto,
   ApprovalDto,
   ListModelsRequestDto,
   MemoryDto,
-  ModelWindowDto,
-  ProviderPresetDto,
+  ProbeDto,
+  ProviderFamilyDto,
   RemoteModelDto,
   ThreadSnapshotDto,
 } from "@/types";
@@ -27,7 +28,8 @@ import {
   foldEvents,
 } from "@/lib/agent-events";
 import * as api from "@/app/api";
-import { GatewayError, isGatewayError } from "@/gateway";
+import { isGatewayError } from "@/gateway";
+import type { ModelSelection } from "@/gateway/agent";
 import { useUiStore } from "@/stores/ui";
 
 /** 线程 ID → 事件订阅 ID(放在 store 里而不是模块级变量:测试要能重置它)。 */
@@ -45,12 +47,12 @@ export interface AgentStore {
   profiles: AgentProfile[];
   /** 共享记忆。 */
   memories: MemoryDto[];
-  /** 界面候选枚举(协议、批准决策、记忆作用域),一次随列表拉取。 */
+  /** 界面候选枚举(协议、批准决策、记忆作用域、提供商分类),一次随列表拉取。 */
   enums: AgentEnumsDto;
-  /** 模型目录里的窗口事实,按小写模型名缓存;键不存在 = 还没查过,`known:false` = 目录没有这条模型。 */
-  modelWindows: Record<string, ModelWindowDto>;
-  /** 内置提供商预设(「选择提供商」列表;后端单点定义端点事实)。 */
-  providerPresets: ProviderPresetDto[];
+  /** 生效的默认模型(新对话用它起步;一个可用模型都没有时为 null)。 */
+  defaultModel: DefaultModelDto | null;
+  /** 内置提供商(「选择提供商」列表;后端单点定义端点事实)。 */
+  providerFamilies: ProviderFamilyDto[];
   /** 远端模型列表缓存,键为 `协议|地址(空=官方)`;拉过一次的端点不必反复请求。 */
   profileModels: Record<string, RemoteModelDto[]>;
   /** 模型列表拉取进行中。 */
@@ -74,7 +76,7 @@ export interface AgentStore {
   /** 关闭当前订阅(离开页面时调用)。 */
   closeThread(): void;
   /** 新建并打开线程(取或建唯一「未发送」草稿;连点共享同一次创建)。 */
-  createThread(profileId: string, title?: string): Promise<string | null>;
+  createThread(selection?: ModelSelection, title?: string): Promise<string | null>;
   /** 删除线程(成功返回 true;失败把原因写入 error 并返回 false,供确认弹窗保持打开)。 */
   removeThread(threadId: string): Promise<boolean>;
   /** 归档线程(归档当前打开的线程时清空选中,回空态;成功返回 true,失败原因写入 error)。 */
@@ -86,14 +88,16 @@ export interface AgentStore {
   /** 改线程属性(置顶/改名后按后端同款顺序重排:置顶在前,其余按更新时间倒序;成功返回 true,失败原因写入 error)。 */
   patchThread(
     threadId: string,
-    patch: Partial<Pick<AgentThread, "title" | "approvalMode" | "profileId">> & {
+    patch: Partial<Pick<AgentThread, "title" | "approvalMode">> & {
+      /** 换模型:接入点与模型成对传入。 */
+      selection?: ModelSelection;
       boundSessionId?: string | null;
       workspaceId?: string | null;
       pinned?: boolean;
     },
   ): Promise<boolean>;
   /** 发起一轮。 */
-  send(prompt: string): Promise<void>;
+  send(prompt: string): Promise<boolean>;
   /** 取消一轮。 */
   cancel(runId: string): Promise<void>;
   /** 继续一轮暂停的运行(断点上下文由后端保存)。 */
@@ -104,12 +108,14 @@ export interface AgentStore {
   saveProfile(request: Parameters<typeof api.upsertAgentProfile>[0]): Promise<AgentProfile | null>;
   /** 删除模型接入点。 */
   removeProfile(id: string): Promise<void>;
-  /** 测试接入点协议(直接探测表单当前值,不落库;成功返回 true 供界面置「已确认」)。 */
-  probeProfile(request: Parameters<typeof api.testAgentProfile>[0]): Promise<boolean>;
-  /** 查模型目录里该模型的窗口事实(接入点表单自动带出);同一模型名只查一次。 */
-  lookupModelWindow(model: string): Promise<ModelWindowDto | null>;
-  /** 拉取内置提供商预设(静态表,进模型配置页时拉一次;已拉过则跳过)。 */
-  loadProviderPresets(): Promise<void>;
+  /** 测试接入点协议(直接探测表单当前值,不落库);返回后端的探测结论原文,IPC 失败时为 null(原因写入 error)。 */
+  probeProfile(request: Parameters<typeof api.testAgentProfile>[0]): Promise<ProbeDto | null>;
+  /** 拉取生效的默认模型(进模型页、增删接入点后调用)。 */
+  loadDefaultModel(): Promise<void>;
+  /** 设置默认模型(成功返回 true;失败原因写入 error)。 */
+  setDefaultModel(selection: ModelSelection): Promise<boolean>;
+  /** 拉取内置提供商(静态表,进模型配置页时拉一次;已拉过则跳过)。 */
+  loadProviderFamilies(): Promise<void>;
   /** 拉取远端模型列表(表单「获取模型列表」;按端点缓存,失败原文可见可重试)。 */
   fetchProfileModels(
     request: ListModelsRequestDto,
@@ -180,18 +186,16 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
   creatingThread: null,
   profiles: [],
   memories: [],
-  // 枚举进页时由 load() 拉取;区间在到位前是 0,表单据此知道"还没加载完"。
+  // 枚举进页时由 load() 拉取。
   enums: {
     protocols: [],
     approvalDecisions: [],
     memoryScopes: [],
-    profileLimits: {
-      contextWindow: { min: 0, max: 0 },
-      maxOutputTokens: { min: 0, max: 0 },
-    },
+    presetCategories: [],
+    errorRawPrefix: "",
   },
-  modelWindows: {},
-  providerPresets: [],
+  defaultModel: null,
+  providerFamilies: [],
   profileModels: {},
   fetchingModels: false,
   activeThreadId: null,
@@ -204,13 +208,14 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
   async load() {
     set({ loading: true, error: null });
     try {
-      const [threads, profiles, memories, enums] = await Promise.all([
+      const [threads, profiles, memories, enums, defaultModel] = await Promise.all([
         api.listAgentThreads(),
         api.listAgentProfiles(),
         api.listAgentMemories(),
         api.listAgentEnums(),
+        api.getDefaultModel(),
       ]);
-      set({ threads, profiles, memories, enums, loading: false });
+      set({ threads, profiles, memories, enums, defaultModel, loading: false });
     } catch (error) {
       set({ loading: false, error: messageOf(error) });
     }
@@ -251,16 +256,18 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     }
   },
 
-  async createThread(profileId, title) {
+  async createThread(selection, title) {
     // 本地已有可用「未发送」草稿:直接打开它,零 IPC 即时响应 ——
     // 连点「新对话」永远落在同一个空对话上(后端取或建语义兜底,这里只是省一跳)。
-    // 草稿绑的接入点已不可用时仍走 IPC,让后端做 profile 自愈。
+    // 草稿选的模型已不可用时仍走 IPC,让后端做模型自愈。
     const draft = get().threads.find((thread) => thread.lifecycle === "draft");
     const draftUsable =
       draft &&
       get().profiles.some(
         (profile) =>
-          profile.id === draft.profileId && profile.enabled && profile.hasKey,
+          profile.id === draft.profileId &&
+          profile.enabled && profile.hasKey &&
+          profile.models.includes(draft.model),
       );
     if (draft && draftUsable) {
       await get().openThread(draft.id);
@@ -270,7 +277,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     if (!get().creatingThread) {
       const flight = (async () => {
         try {
-          const thread = await api.createAgentThread({ profileId, title });
+          const thread = await api.createAgentThread({ selection, title });
           // 后端可能复用既有草稿(并发窗口):按 id 去重,下拉里不许出现两行同一线程。
           set({
             threads: [thread, ...get().threads.filter((item) => item.id !== thread.id)],
@@ -359,7 +366,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
         approvalMode: patch.approvalMode,
         boundSessionId: patch.boundSessionId,
         workspaceId: patch.workspaceId,
-        profileId: patch.profileId,
+        selection: patch.selection,
         pinned: patch.pinned,
       });
       set({
@@ -377,7 +384,8 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
 
   async send(prompt) {
     const threadId = get().activeThreadId;
-    if (!threadId) return;
+    // 返回这一发是否被受理:没受理时输入区把输入留在框里,用户改完直接再发。
+    if (!threadId) return false;
     const snapshot = get().snapshots[threadId];
     get().closeThread();
     set({
@@ -397,9 +405,11 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
       // 用户消息在受理前已落库,立刻刷一次快照,否则要等切走再切回才看得见;
       // 快照里的线程记录同步回列表(首轮自动命名、草稿升为正式对话都在这一步可见)。
       await refreshSnapshot(threadId, set, get);
+      return true;
     } catch (error) {
       set({ error: messageOf(error) });
       await refreshSnapshot(threadId, set, get);
+      return false;
     }
   },
 
@@ -475,6 +485,8 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
       const saved = await api.upsertAgentProfile(request);
       const others = get().profiles.filter((profile) => profile.id !== saved.id);
       set({ profiles: [...others, saved] });
+      // 第一个接入点保存后默认模型就有了;删模型也可能让默认失效,统一重拉。
+      void get().loadDefaultModel();
       useUiStore.getState().toast(`已保存模型接入点：${saved.label}`);
       return saved;
     } catch (error) {
@@ -487,52 +499,51 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     try {
       await api.deleteAgentProfile(id);
       set({ profiles: get().profiles.filter((profile) => profile.id !== id) });
+      void get().loadDefaultModel();
     } catch (error) {
       set({ error: messageOf(error) });
     }
   },
 
   async probeProfile(request) {
-    set({ error: null });
+    // 结论原文交给调用方就地展示(弹窗内 Alert),不在这里弹 toast、也不写 error:
+    // 只有 IPC 本身失败(拿不到结论)才把原因写进 error。
     try {
-      const probe = await api.testAgentProfile(request);
-      useUiStore.getState().toast(probe.message, probe.supported ? "info" : "error");
-      if (!probe.supported) {
-        // 结论要能边读边改,不能只活在几秒的 toast 里(弹窗内 Alert 渲染它)。
-        set({ error: probe.message });
-        return false;
-      }
-      return true;
-    } catch (error) {
-      if (error instanceof GatewayError) {
-        useUiStore.getState().toast(error.message, "error");
-        set({ error: error.message });
-      } else {
-        set({ error: messageOf(error) });
-      }
-      return false;
-    }
-  },
-
-  async lookupModelWindow(model) {
-    const key = model.trim().toLowerCase();
-    if (!key) return null;
-    const cached = get().modelWindows[key];
-    if (cached !== undefined) return cached;
-    try {
-      const facts = await api.lookupAgentModel(key);
-      set({ modelWindows: { ...get().modelWindows, [key]: facts } });
-      return facts;
+      return await api.testAgentProfile(request);
     } catch (error) {
       set({ error: messageOf(error) });
       return null;
     }
   },
 
-  async loadProviderPresets() {
-    if (get().providerPresets.length > 0) return;
+  async loadDefaultModel() {
     try {
-      set({ providerPresets: await api.listProviderPresets() });
+      set({ defaultModel: await api.getDefaultModel() });
+    } catch (error) {
+      set({ error: messageOf(error) });
+    }
+  },
+
+  async setDefaultModel(selection) {
+    try {
+      const saved = await api.setDefaultModel(selection);
+      set({ defaultModel: saved });
+      // 还没发过消息的空对话跟着换成新默认:否则改完默认回来,「新对话」仍是旧模型。
+      const draft = get().threads.find((thread) => thread.lifecycle === "draft");
+      if (draft && (draft.profileId !== saved.profileId || draft.model !== saved.model)) {
+        void get().patchThread(draft.id, { selection: saved });
+      }
+      return true;
+    } catch (error) {
+      set({ error: messageOf(error) });
+      return false;
+    }
+  },
+
+  async loadProviderFamilies() {
+    if (get().providerFamilies.length > 0) return;
+    try {
+      set({ providerFamilies: await api.listProviderPresets() });
     } catch (error) {
       set({ error: messageOf(error) });
     }
@@ -553,10 +564,9 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
       });
       return models;
     } catch (error) {
+      // 失败原文由调用方就地展示并允许重试,不吞成固定文案(AGENTS.md §6)。
       set({ fetchingModels: false });
-      const message = messageOf(error);
-      useUiStore.getState().toast(message, "error");
-      throw new Error(message);
+      throw error;
     }
   },
 

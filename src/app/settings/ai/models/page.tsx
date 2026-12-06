@@ -1,30 +1,31 @@
 /**
- * 设置 → AI → 模型配置(路由 `/settings/ai/models`):协议、模型名与密钥的
- * 管理入口,从这里搬进设置页(原 AI 助手面板「模型接入点」页签);
- * 对话中的切换仍走会话标题栏的模型下拉。
- * 管理界面在 `profile-manager.tsx`;进页时拉一次列表与枚举。
+ * 设置 → AI → 模型(路由 `/settings/ai/models`):接入点、默认模型的管理入口。
+ *
+ * 一个接入点 = 一家提供商的一把密钥 + 勾选的若干模型;新对话用「默认模型」起步,
+ * 对话里可以随时切换。管理界面在 `models-page.tsx`;进页时拉一次列表、
+ * 默认模型与内置提供商。
  */
 "use client";
 
 import { useEffect } from "react";
 import { PageHeader } from "../../page-header";
-import { ProfileManager } from "./profile-manager";
+import { ModelsSettings } from "./models-page";
 import { useAgentStore } from "@/stores/agent";
 
-/** 设置 → AI → 模型配置页。 */
+/** 设置 → AI → 模型页。 */
 export default function ModelsSettingsPage() {
   useEffect(() => {
     void useAgentStore.getState().load();
-    void useAgentStore.getState().loadProviderPresets();
+    void useAgentStore.getState().loadProviderFamilies();
   }, []);
 
   return (
     <div className="flex flex-col gap-4 pb-6">
       <PageHeader
         title="模型配置"
-        description=""
+        description="添加提供商的密钥并勾选要用的模型;新对话用默认模型,对话里可以随时切换。"
       />
-      <ProfileManager />
+      <ModelsSettings />
     </div>
   );
 }

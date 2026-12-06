@@ -40,8 +40,11 @@ const FLUSH_INTERVAL: Duration = Duration::from_millis(32);
 /// Anthropic 必需该字段,OpenAI 侧同样接受;真实上限优先取模型目录。
 const FALLBACK_MAX_OUTPUT_TOKENS: u32 = 8_192;
 
-/// 模型目录查不到窗口时的保守输入预算。用户可在接入点覆盖真实窗口。
-const FALLBACK_CONTEXT_WINDOW_TOKENS: usize = 16_000;
+/// 目录里查不到窗口时的保守输入预算(tokens)。
+///
+/// 当下的模型窗口普遍在 128K 以上;取更小的值会让历史在每一轮都被压成摘要 ——
+/// 既多花一次模型调用,又丢上下文。真正的窗口仍以模型目录为准。
+const FALLBACK_CONTEXT_WINDOW_TOKENS: usize = 128_000;
 
 /// 预留给系统提示、工具定义、本轮提问和编码开销的 tokens。
 const CONTEXT_RESERVE_TOKENS: usize = 8_192;
@@ -698,6 +701,32 @@ impl Emitter<'_> {
     }
 }
 
+/// 把模型服务的失败翻译成给用户看的说明。
+///
+/// 多数失败直接看 rig 的错误原文。「服务商应答了,但不是要求的协议应答」这一类原文里
+/// 没有原因(智谱在密钥无效时回 HTTP 200 + 错误体,经 rig 只剩一句解析失败),所以补一枪
+/// 最小探测(只发一句 ping,不花额度)拿回服务商给的具体原因;探测没有给出失败结论时
+/// 退回原文的说明(那里指引去「测试连接」)。密钥只进请求头,不进文案与日志。
+async fn explain_failure(plan: &RunPlan, raw: &str) -> String {
+    if !super::error_hints::is_unreadable_reply(raw) {
+        return super::error_hints::explain(raw);
+    }
+    tracing::warn!("模型应答读不懂,补一次最小探测查服务商给出的原因");
+    let verdict = super::probe::ProtocolProbe::shared()
+        .probe(
+            plan.profile.protocol,
+            &plan.profile.model,
+            plan.profile.base_url.as_deref(),
+            &plan.api_key,
+        )
+        .await;
+    match verdict {
+        Ok(verdict) if !verdict.outcome.is_supported() => verdict.message(&plan.profile.model),
+        // 探测居然通过了:刚才多半是一次性故障,照原文报,用户直接重试即可。
+        _ => super::error_hints::explain(raw),
+    }
+}
+
 #[async_trait::async_trait]
 impl LlmGateway for RigGateway {
     async fn execute(
@@ -727,12 +756,12 @@ impl LlmGateway for RigGateway {
             }
         };
 
-        // 模型事实:用户覆盖 > 随包目录 > 兜底。窗口决定什么时候该压缩,上限决定单次回复写多少。
+        // 模型事实:随包目录 > 内置事实表 > 兜底。窗口决定什么时候该压缩,上限决定单次回复写多少。
         let catalog = super::catalog::lookup_window(&plan.profile.model);
         let max_output_tokens = u64::from(
-            plan.profile
-                .max_output_tokens
-                .or(catalog.as_ref().and_then(|facts| facts.max_output_tokens))
+            catalog
+                .as_ref()
+                .and_then(|facts| facts.max_output_tokens)
                 .unwrap_or(FALLBACK_MAX_OUTPUT_TOKENS),
         );
 
@@ -782,9 +811,7 @@ impl LlmGateway for RigGateway {
                 &plan,
                 &context.thread_id,
                 &context,
-                plan.profile
-                    .context_window
-                    .or(catalog.as_ref().and_then(|facts| facts.context_window)),
+                catalog.as_ref().and_then(|facts| facts.context_window),
                 max_output_tokens,
             )
             .await;
@@ -901,8 +928,11 @@ impl LlmGateway for RigGateway {
                         break;
                     }
                     other => {
-                        error = Some(other.to_string());
-                        tracing::warn!("Agent 运行失败: {other}");
+                        // 已知的错误签名(如智谱套餐没走套餐额度)在这里补上一段出路;
+                        // 读不懂的应答再补一枪探测,拿回服务商给的具体原因。
+                        let failure = other.to_string();
+                        error = Some(explain_failure(&plan, &failure).await);
+                        tracing::warn!("Agent 运行失败: {failure}");
                         break;
                     }
                 },

@@ -5,36 +5,26 @@
 //! 2. Anthropic 侧只有 Messages API 一条路径,天然合规。
 //!
 //! 上层拿到的只是 [`rig::DynModel`],不知道背后是哪家 provider,也不接触 rig 类型。
+//! 正式对话走这里构造的模型;接入点保存前的「测试连接」走 [`super::probe`],
+//! 它自己发请求、自己判读,不借 rig 的响应解析。两条路共用这里的地址归一
+//! ([`endpoint_base`])与鉴权头加工([`dressed`]),测的才是正式对话会发的那一枪。
 
-use rig::completion::CompletionRequest;
-use rig::http_client::Error as HttpError;
+use rig::http_client::{
+    DynHttpClient, Exchange, HeaderMap, HeaderValue, HttpMiddleware, ReqwestClient,
+};
 use rig::operation::Completion;
 use rig::providers::anthropic::AnthropicConfig;
 use rig::providers::openai::{OpenAIConfig, Route};
+use rig::wasm_compat::WasmBoxedFuture;
 use rig::DynModel;
 use thiserror::Error;
 
 use crate::domain::agent::{ModelProfile, ProtocolKind};
 
-/// 协议探测结论(用于 profile 保存前的能力确认)。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProbeOutcome {
-    /// 该端点接受要求的协议。
-    Supported,
-    /// 端点不存在该协议路径(通常是网关只实现了旧协议)。
-    Unsupported,
-    /// 凭据被拒。
-    CredentialRejected,
-    /// 其它失败(网络、超时、解析),原文随附。
-    Other(String),
-}
-
-impl ProbeOutcome {
-    /// 是否可判定为"支持要求的协议"。
-    pub fn is_supported(&self) -> bool {
-        *self == Self::Supported
-    }
-}
+/// 没有自定义地址时 OpenAI 侧使用的官方地址(rig 的默认值)。
+const OPENAI_BASE: &str = "https://api.openai.com/v1";
+/// 没有自定义地址时 Anthropic 侧使用的官方地址(rig 的默认值)。
+const ANTHROPIC_BASE: &str = "https://api.anthropic.com";
 
 /// 构造错误。
 #[derive(Debug, Error)]
@@ -42,12 +32,13 @@ pub enum ProviderError {
     /// API Key 为空(界面必须先收到密钥)。
     #[error("缺少 API 密钥")]
     MissingApiKey,
-    /// provider 调用失败,消息已脱敏(不含密钥)。
+    /// 请求无法发出或模型服务调用失败,消息已脱敏(不含密钥)。
     #[error("模型服务调用失败:{0}")]
     Call(String),
 }
 
 /// 该 profile 应当命中的 HTTP 路径(协议守卫测试的断言口径)。
+#[must_use]
 pub fn expected_path(protocol: ProtocolKind) -> &'static str {
     match protocol {
         ProtocolKind::OpenAiResponses => "/responses",
@@ -56,8 +47,58 @@ pub fn expected_path(protocol: ProtocolKind) -> &'static str {
 }
 
 /// OpenAI 侧强制使用的路由(守卫 1 的唯一取值)。
+#[must_use]
 pub fn enforced_openai_route() -> Route {
     Route::Responses
+}
+
+/// 接入点实际使用的地址基址:自定义地址按 rig 的规则归一,没有自定义地址取官方默认。
+///
+/// 探测与正式对话必须打到同一个 URL。用户从服务商文档整段粘来的地址常带着
+/// `/v1/messages`、`/messages` 或 `/v1` 结尾,rig 的 Anthropic 客户端会先去掉它们再拼
+/// 路径;探测若原样拼接,就会出现「测试说不存在、对话却能用」(或反过来)。
+#[must_use]
+pub fn endpoint_base(protocol: ProtocolKind, base_url: Option<&str>) -> String {
+    let custom = base_url.map(|value| value.trim().trim_end_matches('/'));
+    match protocol {
+        ProtocolKind::OpenAiResponses => custom.unwrap_or(OPENAI_BASE).to_owned(),
+        ProtocolKind::AnthropicMessages => {
+            let base = custom.unwrap_or(ANTHROPIC_BASE);
+            ANTHROPIC_SUFFIXES
+                .iter()
+                .find_map(|suffix| base.strip_suffix(suffix))
+                .unwrap_or(base)
+                .to_owned()
+        }
+    }
+}
+
+/// rig 的 Anthropic 客户端会从地址末尾去掉的片段(与它的 `normalize_base_url` 一致;
+/// [`super::provider_tests`] 直接拿 rig 的结果对账)。
+const ANTHROPIC_SUFFIXES: [&str; 3] = ["/v1/messages", "/messages", "/v1"];
+
+/// 这种接入点的请求是否同时携带 `Authorization: Bearer`(与 `x-api-key` 同一枚密钥)。
+///
+/// rig 的 Anthropic 客户端只发 `x-api-key`。Claude Code 生态里的第三方兼容端点多数
+/// 两个头都认,也有只认 Bearer 的(服务商文档只写 `Authorization: Bearer`);多带一个头
+/// 对认 `x-api-key` 的端点没有影响。官方端点保持 rig 原样,不多发。
+#[must_use]
+pub fn sends_bearer(protocol: ProtocolKind, base_url: Option<&str>) -> bool {
+    matches!(protocol, ProtocolKind::AnthropicMessages) && base_url.is_some()
+}
+
+/// 给传输按接入点补上正式对话需要的请求头加工(探测与正式对话共用)。
+#[must_use]
+pub fn dressed(
+    protocol: ProtocolKind,
+    base_url: Option<&str>,
+    transport: DynHttpClient,
+) -> DynHttpClient {
+    if sends_bearer(protocol, base_url) {
+        transport.with_middleware(BearerMirror)
+    } else {
+        transport
+    }
 }
 
 /// 由 profile 与密钥构造可执行的补全模型。
@@ -68,144 +109,71 @@ pub fn build_model(
     profile: &ModelProfile,
     api_key: &str,
 ) -> Result<DynModel<Completion>, ProviderError> {
-    build_completion(
-        profile.protocol,
-        profile.model.clone(),
-        profile.base_url.as_deref(),
+    build_model_on(
+        profile,
         api_key,
+        DynHttpClient::new(ReqwestClient::default()),
     )
 }
 
-/// 由协议、模型与端点直接构造可执行补全(正式对话与连通性探测共用)。
-///
-/// 不经过 [`ModelProfile`]:探测必须在「未验证」状态下发生,而领域构造
-/// 会拒绝未验证的自定义端点 —— 那道守卫管落库,不管探测。
+/// 同 [`build_model`],但请求经给定传输发出(报文测试注入假传输用);鉴权头加工
+/// 同样在这里做,调用方不会漏。
 ///
 /// # Errors
 /// 密钥空白 → [`ProviderError::MissingApiKey`]。
-pub fn build_completion(
-    protocol: ProtocolKind,
-    model: String,
-    base_url: Option<&str>,
+pub fn build_model_on(
+    profile: &ModelProfile,
     api_key: &str,
+    transport: DynHttpClient,
 ) -> Result<DynModel<Completion>, ProviderError> {
     let key = api_key.trim();
     if key.is_empty() {
         return Err(ProviderError::MissingApiKey);
     }
-    Ok(match protocol {
+    let transport = dressed(profile.protocol, profile.base_url.as_deref(), transport);
+    let base_url = endpoint_base(profile.protocol, profile.base_url.as_deref());
+    Ok(match profile.protocol {
         ProtocolKind::OpenAiResponses => {
-            let mut config = OpenAIConfig::new(key).with_route(enforced_openai_route());
-            if let Some(base_url) = base_url {
-                config = config.with_base_url(base_url.to_owned());
-            }
+            let config = OpenAIConfig::new(key)
+                .with_route(enforced_openai_route())
+                .with_base_url(base_url);
             debug_assert_eq!(config.completion_route(), Route::Responses);
-            config.client().completion(model).into()
+            config
+                .connect(transport.clone())
+                .completion(profile.model.clone())
+                .into()
         }
-        ProtocolKind::AnthropicMessages => {
-            let mut config = AnthropicConfig::new(key);
-            if let Some(base_url) = base_url {
-                config = config.with_base_url(base_url);
-            }
-            config.client().completion(model).into()
-        }
+        ProtocolKind::AnthropicMessages => AnthropicConfig::new(key)
+            .with_base_url(base_url)
+            .connect(transport.clone())
+            .completion(profile.model.clone())
+            .into(),
     })
 }
 
-/// 发一次最小补全请求,确认端点真的实现了要求的协议。
+/// 给 Anthropic 格式的请求补 `Authorization: Bearer <同一枚密钥>`。
 ///
-/// 只用于 profile 保存前的探测;失败按语义分类,便于界面把错误定位到具体原因。
-/// 直接收协议、模型与端点事实:探测对象可以尚未通过验证、尚未落库。
-/// 错误原文会做两道处理后再进入结论:把密钥本身替换成 `***`(个别网关会把
-/// 请求头回显进错误页),并截断到 512 字符(rig 的 Display 会整页打印响应体)。
-///
-/// # Errors
-/// 密钥空白 → [`ProviderError::MissingApiKey`]。
-pub async fn probe_protocol(
-    protocol: ProtocolKind,
-    model: &str,
-    base_url: Option<&str>,
-    api_key: &str,
-) -> Result<ProbeOutcome, ProviderError> {
-    let completion = build_completion(protocol, model.to_owned(), base_url, api_key)?;
-    match completion.call(CompletionRequest::new("ping")).await {
-        Ok(_) => Ok(ProbeOutcome::Supported),
-        Err(err) => Ok(sanitize_probe_error(classify_probe_error(&err), api_key)),
-    }
-}
+/// 挂在传输边界上(rig 的 `HttpMiddleware`),流式与非流式请求都会经过;请求里没有
+/// `x-api-key`、或已经带了 `Authorization` 时不做任何事。
+#[derive(Clone, Copy, Default)]
+struct BearerMirror;
 
-/// 把探测结论里的原始错误串脱敏(密钥 → `***)并截断(512 字符)。
-fn sanitize_probe_error(outcome: ProbeOutcome, api_key: &str) -> ProbeOutcome {
-    match outcome {
-        ProbeOutcome::Other(detail) => {
-            let redacted = if api_key.trim().is_empty() {
-                detail
-            } else {
-                detail.replace(api_key.trim(), "***")
-            };
-            let mut taken: String = redacted.chars().take(512).collect();
-            if redacted.chars().count() > 512 {
-                taken.push('…');
-            }
-            ProbeOutcome::Other(taken)
-        }
-        other => other,
-    }
-}
-
-/// 把 provider 错误归类成探测结论。
-fn classify_probe_error(err: &rig::ProviderError) -> ProbeOutcome {
-    if matches!(err, rig::ProviderError::InvalidAuthentication(_)) {
-        return ProbeOutcome::CredentialRejected;
-    }
-    if let rig::ProviderError::Http(http_err) = err {
-        if let HttpError::InvalidStatusCodeWithDetails { status, .. } = http_err.as_ref() {
-            return match status.as_u16() {
-                401 | 403 => ProbeOutcome::CredentialRejected,
-                404 | 405 | 501 => ProbeOutcome::Unsupported,
-                code => ProbeOutcome::Other(format!("HTTP {code}")),
-            };
-        }
-    }
-    ProbeOutcome::Other(err.to_string())
-}
-
-/// 探测结论的中文说明(界面直接展示,不暴露内部枚举原值)。
-///
-/// `Other` 携带的原始错误串一并带出:笼统的「请检查地址网络」不提供任何
-/// 可定位的信息,原文(已脱敏)才能让用户知道端点实际回了什么。
-pub fn probe_message(outcome: ProbeOutcome) -> String {
-    match outcome {
-        ProbeOutcome::Supported => "接入点支持要求的协议".into(),
-        ProbeOutcome::Unsupported => {
-            "该接入点不提供本项目要求的协议(只实现旧版接口的网关无法使用)".into()
-        }
-        ProbeOutcome::CredentialRejected => "密钥被接入点拒绝".into(),
-        ProbeOutcome::Other(detail) => {
-            let detail = detail.trim();
-            if detail.is_empty() {
-                "接入点未能完成协议确认,请检查地址、网络或稍后重试".into()
-            } else {
-                format!("接入点未能完成协议确认:{detail}")
+impl HttpMiddleware for BearerMirror {
+    fn before_request_headers<'a>(
+        &'a self,
+        _exchange: Exchange<'a>,
+        headers: &'a mut HeaderMap,
+    ) -> WasmBoxedFuture<'a, rig::http_client::Result<()>> {
+        let key = headers
+            .get("x-api-key")
+            .and_then(|value| value.to_str().ok())
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned);
+        if let (Some(key), false) = (key, headers.contains_key("authorization")) {
+            if let Ok(value) = HeaderValue::from_str(&format!("Bearer {key}")) {
+                headers.insert("authorization", value);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{probe_message, ProbeOutcome};
-
-    #[test]
-    fn other_outcome_carries_the_original_detail() {
-        // 智谱系网关 200 + 错误 body 这类场景,原文必须带出来,不能只剩套话。
-        assert_eq!(
-            probe_message(ProbeOutcome::Other("HTTP 200: {\"code\":1001}".into())),
-            "接入点未能完成协议确认:HTTP 200: {\"code\":1001}"
-        );
-        // 空白原文回落到通用文案(依旧可读,不是空串)。
-        assert!(
-            probe_message(ProbeOutcome::Other("  ".into())).starts_with("接入点未能完成协议确认")
-        );
+        Box::pin(async { Ok(()) })
     }
 }
