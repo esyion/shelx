@@ -37,8 +37,16 @@ export interface SettingsStore {
   load(): Promise<void>;
   /** 深部分更新:乐观合并 + 持久化;失败回滚并返回后端错误与详情。 */
   patch(patch: AppSettingsPatch): Promise<SettingsSaveResult>;
-  /** 按 schema 路径保存单个设置项(界面调用点不出现后端字段名)。 */
-  setSetting(path: SettingPath, value: unknown): Promise<SettingsSaveResult>;
+  /**
+   * 按 schema 路径保存单个设置项(界面调用点不出现后端字段名)。
+   * `consent` 是放权类取值(如自动模式)风险确认通过后的同意记录:必须与取值写在同一笔里 ——
+   * 分两次写,后一笔会因为没有同意记录被拒。
+   */
+  setSetting(
+    path: SettingPath,
+    value: unknown,
+    consent?: AppSettingsPatch,
+  ): Promise<SettingsSaveResult>;
 }
 
 /** 从 GatewayError.details 中提取违规详情(后端把越界项随错误下发)。 */
@@ -97,8 +105,9 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     }
   },
 
-  async setSetting(path, value) {
-    return get().patch(buildSettingPatch(path, value));
+  async setSetting(path, value, consent) {
+    const patch = buildSettingPatch(path, value);
+    return get().patch(consent ? deepMerge(patch, consent) : patch);
   },
 }));
 

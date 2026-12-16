@@ -89,6 +89,8 @@ export interface AgentStore {
   patchThread(
     threadId: string,
     patch: Partial<Pick<AgentThread, "title" | "approvalMode">> & {
+      /** 把档位切到「自动」的风险同意:用户在确认弹窗里点过「允许自动执行」才传 true。 */
+      acceptRisk?: boolean;
       /** 换模型:接入点与模型成对传入。 */
       selection?: ModelSelection;
       boundSessionId?: string | null;
@@ -364,6 +366,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
         threadId,
         title: patch.title,
         approvalMode: patch.approvalMode,
+        acceptRisk: patch.acceptRisk,
         boundSessionId: patch.boundSessionId,
         workspaceId: patch.workspaceId,
         selection: patch.selection,

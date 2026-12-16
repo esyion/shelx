@@ -765,9 +765,9 @@ impl LlmGateway for RigGateway {
                 .unwrap_or(FALLBACK_MAX_OUTPUT_TOKENS),
         );
 
-        // 工具:按审批档位、联网搜索配置与本机工作区绑定裁剪后注册;执行一律落到 ToolHost。
+        // 工具:按联网搜索配置与本机工作区绑定裁剪后注册;执行一律落到 ToolHost,
+        // 要不要先批准由 RunContext 里的审批档位在执行时判定。
         let dynamic_tools: Vec<DynamicTool> = tools_for(
-            context.approval,
             context.web_search_enabled,
             context.workspace.is_some(),
         )

@@ -455,6 +455,10 @@ pub struct CreateThreadRequestDto {
     /// 审批档位(不传用设置里的默认档)。
     #[serde(default)]
     pub approval_mode: Option<ApprovalMode>,
+    /// 用户是否已在风险确认弹窗里同意开启自动模式;`approval_mode` 为 `auto` 时必须为 true,
+    /// 否则后端拒绝(错误码 `AGENT_RISK_NOT_ACCEPTED`)。沿用默认档时可以不传。
+    #[serde(default)]
+    pub accept_risk: bool,
     /// 绑定会话。
     #[serde(default)]
     pub bound_session_id: Option<String>,
@@ -475,6 +479,10 @@ pub struct UpdateThreadRequestDto {
     /// 审批档位。
     #[serde(default)]
     pub approval_mode: Option<ApprovalMode>,
+    /// 用户是否已在风险确认弹窗里同意开启自动模式;把档位切到 `auto` 时必须为 true,
+    /// 否则后端拒绝(错误码 `AGENT_RISK_NOT_ACCEPTED`)。
+    #[serde(default)]
+    pub accept_risk: bool,
     /// 绑定会话;传空字符串表示解绑。
     #[serde(default)]
     pub bound_session_id: Option<String>,

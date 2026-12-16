@@ -157,7 +157,7 @@ impl LlmGateway for NoopGateway {
 }
 
 /// 组装被测件:真实用例 + 内存库,外部依赖全部是 fake。
-fn service() -> AgentService {
+pub(super) fn service() -> AgentService {
     service_with(Arc::new(
         crate::infrastructure::sqlite::agent_repo::SqliteAgentStore::open_in_memory()
             .expect("内存库"),
@@ -195,7 +195,7 @@ fn service_with(store: Arc<dyn super::types::AgentStore>) -> AgentService {
 }
 
 /// 一个带密钥、带两个模型的 Anthropic 接入点(走智谱预设端点)。
-fn draft(id: &str, label: &str, key: Option<&str>) -> ProfileDraft {
+pub(super) fn draft(id: &str, label: &str, key: Option<&str>) -> ProfileDraft {
     ProfileDraft {
         id: Some(id.to_owned()),
         label: label.to_owned(),
@@ -208,18 +208,21 @@ fn draft(id: &str, label: &str, key: Option<&str>) -> ProfileDraft {
     }
 }
 
-fn selection(profile_id: &str, model: &str) -> ModelSelection {
+/// 「接入点 + 模型」二元组。
+pub(super) fn selection(profile_id: &str, model: &str) -> ModelSelection {
     ModelSelection {
         profile_id: profile_id.to_owned(),
         model: model.to_owned(),
     }
 }
 
-fn new_thread(selection: Option<ModelSelection>) -> NewThread {
+/// 新建线程的入参:手动档、显式不绑定工作区。
+pub(super) fn new_thread(selection: Option<ModelSelection>) -> NewThread {
     NewThread {
         title: String::new(),
         selection,
-        approval: ApprovalMode::ReadOnlyAuto,
+        approval: ApprovalMode::Manual,
+        accept_risk: false,
         bound_session_id: None,
         workspace_id: Some(None),
     }

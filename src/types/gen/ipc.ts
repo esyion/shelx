@@ -27,6 +27,7 @@ export type IpcErrorCode =
   | "AGENT_BUSY"
   | "AGENT_THREAD_ARCHIVED"
   | "AGENT_TARGET_REJECTED"
+  | "AGENT_RISK_NOT_ACCEPTED"
   | "INTERNAL";
 
 /**

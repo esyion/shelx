@@ -190,25 +190,19 @@ export const TOOL_CATEGORY_DISPLAY: Record<ToolCategory, AgentDisplay> = {
   },
 };
 
-/** 审批档位 → 中文。 */
+/** 审批档位 → 中文(只有手动与自动两档;进入自动要先过风险确认,见 `auto-mode-consent.tsx`)。 */
 export const APPROVAL_MODE_DISPLAY: Record<ApprovalMode, AgentDisplay> = {
-  read_only_auto: {
-    label: "只读自动,改动需批准",
-    short: "只读自动",
-    description: "取证命令直接执行;改动服务器的操作逐台请你批准",
+  manual: {
+    label: "手动:只读自动,改动需批准",
+    short: "手动",
+    description: "查看类操作自动完成;执行命令、改动服务器或本机文件前,逐次请你批准",
     tone: "info",
   },
-  all_confirm: {
-    label: "每一步都要批准",
-    short: "逐步批准",
-    description: "包括只读取证,每个操作都先经你确认",
+  auto: {
+    label: "自动:无需批准",
+    short: "自动",
+    description: "助手自动完成任务,不再逐次询问,包括改动服务器和本机文件",
     tone: "warning",
-  },
-  read_only_only: {
-    label: "只允许取证",
-    short: "仅取证",
-    description: "只提供只读工具,Agent 无法改动服务器",
-    tone: "success",
   },
 };
 

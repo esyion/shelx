@@ -592,21 +592,16 @@
           "type": "object"
         },
         "ApprovalMode": {
-          "description": "审批模式(枚举带行为,不做自由文本,AGENTS.md §13)。",
+          "description": "审批档位(枚举带行为,不做自由文本,AGENTS.md §13)。",
           "oneOf": [
             {
-              "const": "read_only_auto",
-              "description": "只读工具自动执行,写操作与建连逐次确认。",
+              "const": "manual",
+              "description": "手动(默认):只读工具自动执行;执行命令、改动文件、新建连接之前逐次请用户批准。\n0.5.3 及更早保存的三档取值(`read_only_auto`、`all_confirm`、`read_only_only`)\n读出来都落到这一档 —— 它是剩下两档里更严的那一档,旧对话不会因此多出任何未经批准的能力。",
               "type": "string"
             },
             {
-              "const": "all_confirm",
-              "description": "任何工具都要点击确认。",
-              "type": "string"
-            },
-            {
-              "const": "read_only_only",
-              "description": "只注册只读工具(写工具不存在于本轮工具集)。",
+              "const": "auto",
+              "description": "自动:助手自动完成任务,任何工具都不再请求批准;用户知情同意后才可进入。",
               "type": "string"
             }
           ]
@@ -709,6 +704,11 @@
           "additionalProperties": false,
           "description": "新建线程请求。",
           "properties": {
+            "acceptRisk": {
+              "default": false,
+              "description": "用户是否已在风险确认弹窗里同意开启自动模式;`approval_mode` 为 `auto` 时必须为 true,\n否则后端拒绝(错误码 `AGENT_RISK_NOT_ACCEPTED`)。沿用默认档时可以不传。",
+              "type": "boolean"
+            },
             "approvalMode": {
               "anyOf": [
                 {
@@ -764,6 +764,7 @@
             "profileId",
             "model",
             "approvalMode",
+            "acceptRisk",
             "boundSessionId",
             "workspaceId"
           ],
@@ -1928,6 +1929,11 @@
           "additionalProperties": false,
           "description": "修改线程请求(全部可选,只改传入项)。",
           "properties": {
+            "acceptRisk": {
+              "default": false,
+              "description": "用户是否已在风险确认弹窗里同意开启自动模式;把档位切到 `auto` 时必须为 true,\n否则后端拒绝(错误码 `AGENT_RISK_NOT_ACCEPTED`)。",
+              "type": "boolean"
+            },
             "approvalMode": {
               "anyOf": [
                 {
@@ -1997,6 +2003,7 @@
             "threadId",
             "title",
             "approvalMode",
+            "acceptRisk",
             "boundSessionId",
             "workspaceId",
             "profileId",
@@ -3292,6 +3299,11 @@
               "type": "string"
             },
             {
+              "const": "AGENT_RISK_NOT_ACCEPTED",
+              "description": "Agent:用户尚未在风险确认里同意,不能把对话或默认档切到「自动」;前端应先弹出风险确认。",
+              "type": "string"
+            },
+            {
               "const": "INTERNAL",
               "description": "未归类的内部错误;details 可携带脱敏上下文。",
               "type": "string"
@@ -4282,8 +4294,13 @@
           "properties": {
             "approvalMode": {
               "$ref": "#/$defs/ApprovalMode",
-              "default": "read_only_auto",
-              "description": "审批档位。"
+              "default": "manual",
+              "description": "审批档位(新对话的默认档)。"
+            },
+            "autoRiskAccepted": {
+              "default": false,
+              "description": "用户是否已在风险确认弹窗里同意把默认档设为「自动」。默认档为自动时它必须为 true\n(由 `AppSettings::validate` 把关);切回手动后由后端作废,下次再开要重新同意。\n应用内部维护,不在设置界面露出。",
+              "type": "boolean"
             },
             "batchLimit": {
               "default": 5,
@@ -4338,6 +4355,7 @@
             "execTimeoutSecs",
             "localExecTimeoutSecs",
             "approvalMode",
+            "autoRiskAccepted",
             "injectMemories",
             "showReasoning"
           ],
@@ -4349,7 +4367,8 @@
             "agent": {
               "$ref": "#/$defs/AgentSettings",
               "default": {
-                "approvalMode": "read_only_auto",
+                "approvalMode": "manual",
+                "autoRiskAccepted": false,
                 "batchLimit": 5,
                 "execTimeoutSecs": 30,
                 "injectMemories": true,
@@ -4468,21 +4487,16 @@
           "type": "object"
         },
         "ApprovalMode": {
-          "description": "审批模式(枚举带行为,不做自由文本,AGENTS.md §13)。",
+          "description": "审批档位(枚举带行为,不做自由文本,AGENTS.md §13)。",
           "oneOf": [
             {
-              "const": "read_only_auto",
-              "description": "只读工具自动执行,写操作与建连逐次确认。",
+              "const": "manual",
+              "description": "手动(默认):只读工具自动执行;执行命令、改动文件、新建连接之前逐次请用户批准。\n0.5.3 及更早保存的三档取值(`read_only_auto`、`all_confirm`、`read_only_only`)\n读出来都落到这一档 —— 它是剩下两档里更严的那一档,旧对话不会因此多出任何未经批准的能力。",
               "type": "string"
             },
             {
-              "const": "all_confirm",
-              "description": "任何工具都要点击确认。",
-              "type": "string"
-            },
-            {
-              "const": "read_only_only",
-              "description": "只注册只读工具(写工具不存在于本轮工具集)。",
+              "const": "auto",
+              "description": "自动:助手自动完成任务,任何工具都不再请求批准;用户知情同意后才可进入。",
               "type": "string"
             }
           ]

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ports::{SettingsStore, StoreError};
+use crate::domain::agent::ApprovalMode;
 
 pub mod schema;
 
@@ -329,8 +330,12 @@ pub struct AgentSettings {
     pub exec_timeout_secs: u32,
     /// 本机工作区单条命令超时(秒;`local_exec`)。
     pub local_exec_timeout_secs: u32,
-    /// 审批档位。
-    pub approval_mode: crate::domain::agent::ApprovalMode,
+    /// 审批档位(新对话的默认档)。
+    pub approval_mode: ApprovalMode,
+    /// 用户是否已在风险确认弹窗里同意把默认档设为「自动」。默认档为自动时它必须为 true
+    /// (由 `AppSettings::validate` 把关);切回手动后由后端作废,下次再开要重新同意。
+    /// 应用内部维护,不在设置界面露出。
+    pub auto_risk_accepted: bool,
     /// 是否把共享记忆注入系统提示。
     pub inject_memories: bool,
     /// 是否展示模型推理增量( provider 返回时)。
@@ -338,7 +343,7 @@ pub struct AgentSettings {
 }
 
 impl Default for AgentSettings {
-    /// Agent 分组默认值:只读自动、批量 5 台、并发 4、超时 30s。
+    /// Agent 分组默认值:手动档、批量 5 台、并发 4、超时 30s。
     fn default() -> Self {
         Self {
             max_turns: 20,
@@ -346,7 +351,8 @@ impl Default for AgentSettings {
             parallel_hosts: 4,
             exec_timeout_secs: 30,
             local_exec_timeout_secs: 120,
-            approval_mode: crate::domain::agent::ApprovalMode::ReadOnlyAuto,
+            approval_mode: ApprovalMode::Manual,
+            auto_risk_accepted: false,
             inject_memories: true,
             show_reasoning: true,
         }
@@ -456,8 +462,22 @@ impl Default for WindowSettings {
 }
 
 impl AppSettings {
+    /// 切回「手动」后作废同意记录:下次再把默认档设为「自动」必须重新同意。
+    fn expire_auto_mode_consent(&mut self) {
+        if self.agent.approval_mode != ApprovalMode::Auto {
+            self.agent.auto_risk_accepted = false;
+        }
+    }
+
     /// 校验取值边界:区间只定义一次(见 [`schema`]),设置界面档位同源。
     pub fn validate(&self) -> Result<(), SettingsError> {
+        // 默认档为「自动」是放权,必须带着用户的风险同意记录(AGENTS.md §7):
+        // 只写 approvalMode 不写同意记录的补丁在这里被拒,不能只靠设置页的弹窗把关。
+        if self.agent.approval_mode == ApprovalMode::Auto && !self.agent.auto_risk_accepted {
+            return Err(SettingsError::invalid(
+                "开启自动模式前,需要先了解风险并同意",
+            ));
+        }
         let tree = serde_json::to_value(self)
             .map_err(|e| SettingsError::invalid(format!("设置序列化失败: {e}")))?;
         match schema::validate_values(&tree) {
@@ -486,8 +506,16 @@ impl SettingsService {
         let Some(raw) = self.store.load_settings()? else {
             return Ok(AppSettings::default());
         };
-        let settings: AppSettings = serde_json::from_str(&raw)
+        let mut settings: AppSettings = serde_json::from_str(&raw)
             .map_err(|e| SettingsError::invalid(format!("设置文件损坏: {e}")))?;
+        // 文件里出现「自动却没有同意记录」(手改配置)时按手动处理:放权必须有据。
+        // 这条兜底只用于读取;写入路径不走它,那边直接拒绝。
+        if settings.agent.approval_mode == ApprovalMode::Auto && !settings.agent.auto_risk_accepted
+        {
+            tracing::warn!("设置里的默认操作批准方式为自动,但缺少风险同意记录,已按手动处理");
+            settings.agent.approval_mode = ApprovalMode::Manual;
+        }
+        settings.expire_auto_mode_consent();
         settings.validate()?;
         Ok(settings)
     }
@@ -512,8 +540,9 @@ impl SettingsService {
         let current =
             serde_json::to_value(self.get()?).map_err(|e| SettingsError::invalid(e.to_string()))?;
         let merged = merge_objects(current, patch);
-        let settings: AppSettings = serde_json::from_value(merged)
+        let mut settings: AppSettings = serde_json::from_value(merged)
             .map_err(|e| SettingsError::invalid(format!("设置字段非法: {e}")))?;
+        settings.expire_auto_mode_consent();
         settings.validate()?;
         let raw =
             serde_json::to_string(&settings).map_err(|e| SettingsError::invalid(e.to_string()))?;

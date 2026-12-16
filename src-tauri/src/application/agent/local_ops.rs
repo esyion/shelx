@@ -208,7 +208,7 @@ mod tests {
         RunContext {
             thread_id: "t1".into(),
             run_id: "r1".into(),
-            approval: crate::domain::agent::ApprovalMode::ReadOnlyAuto,
+            approval: crate::domain::agent::ApprovalMode::Manual,
             bound_conn_id: None,
             workspace: Some(WorkspaceScope {
                 id: "w1".into(),

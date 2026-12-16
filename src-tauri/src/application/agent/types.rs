@@ -227,8 +227,10 @@ pub struct NewThread {
     pub title: String,
     /// 接入点 ID 与模型:两者都给则用这一组;都不给则回落默认模型;只给一个属于入参错误。
     pub selection: Option<ModelSelection>,
-    /// 审批模式。
+    /// 审批档位。
     pub approval: ApprovalMode,
+    /// 用户是否已确认过自动模式的风险;`approval` 为「自动」时必须为 true。
+    pub accept_risk: bool,
     /// 绑定会话。
     pub bound_session_id: Option<String>,
     /// 绑定的本机工作区;三态:`None` = 未指定(创建时回落最近使用),

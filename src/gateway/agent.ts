@@ -55,12 +55,14 @@ export function getAgentThread(threadId: string): Promise<ThreadSnapshotDto> {
 
 /**
  * 新建线程(取或建唯一草稿:已有「未发送」对话时后端原样返回它)。
- * `selection` 不传 = 用默认模型起步。
+ * `selection` 不传 = 用默认模型起步。显式指定「自动」档时必须带 `acceptRisk`
+ * (用户在风险确认里同意过);沿用默认档不需要。
  */
 export function createAgentThread(request: {
   selection?: ModelSelection;
   title?: string;
   approvalMode?: ApprovalMode;
+  acceptRisk?: boolean;
   boundSessionId?: string | null;
   workspaceId?: string | null;
 }): Promise<AgentThread> {
@@ -70,17 +72,22 @@ export function createAgentThread(request: {
       profileId: request.selection?.profileId ?? null,
       model: request.selection?.model ?? null,
       approvalMode: request.approvalMode ?? null,
+      acceptRisk: request.acceptRisk ?? false,
       boundSessionId: request.boundSessionId ?? null,
       workspaceId: request.workspaceId ?? null,
     },
   });
 }
 
-/** 修改线程(标题 / 审批档 / 绑定 / 工作区 / 模型 / 置顶)。 */
+/**
+ * 修改线程(标题 / 审批档 / 绑定 / 工作区 / 模型 / 置顶)。
+ * 把档位切到「自动」时必须带 `acceptRisk`(用户在风险确认里同意过),否则后端拒绝。
+ */
 export function updateAgentThread(request: {
   threadId: string;
   title?: string;
   approvalMode?: ApprovalMode;
+  acceptRisk?: boolean;
   boundSessionId?: string | null;
   workspaceId?: string | null;
   selection?: ModelSelection;
@@ -91,6 +98,7 @@ export function updateAgentThread(request: {
       threadId: request.threadId,
       title: request.title ?? null,
       approvalMode: request.approvalMode ?? null,
+      acceptRisk: request.acceptRisk ?? false,
       boundSessionId: request.boundSessionId ?? null,
       workspaceId: request.workspaceId ?? null,
       profileId: request.selection?.profileId ?? null,

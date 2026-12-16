@@ -18,6 +18,8 @@ pub mod types;
 mod run;
 
 #[cfg(test)]
+mod approval_tests;
+#[cfg(test)]
 mod hub_tests;
 #[cfg(test)]
 mod local_tests;

@@ -301,6 +301,12 @@ fn raw_specs() -> Vec<RawSpec> {
                 options: enum_values(&crate::domain::agent::ApprovalMode::ALL),
             },
         },
+        // 默认档为「自动」的风险同意记录:应用内部维护,不在设置界面露出。
+        RawSpec {
+            path: "agent.autoRiskAccepted",
+            unit: None,
+            kind: SettingKind::Hidden,
+        },
         RawSpec {
             path: "agent.maxTurns",
             unit: Some("轮"),

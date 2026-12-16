@@ -52,7 +52,7 @@ function snapshot(overrides: Partial<ThreadSnapshotDto> = {}): ThreadSnapshotDto
       title: "排查",
       profileId: "p1",
       model: "glm-5.3",
-      approvalMode: "read_only_auto",
+      approvalMode: "manual",
       boundSessionId: null,
       createdAt: 1,
       updatedAt: 1,
@@ -71,7 +71,7 @@ function threadOf2(id: string, lifecycle: "draft" | "active" | "archived") {
   return {
     id,
     title: id === "d1" ? "新对话" : "排查",
-    approvalMode: "read_only_auto",
+    approvalMode: "manual",
     boundSessionId: null,
     workspaceId: null,
     profileId: "p1",
@@ -309,7 +309,7 @@ describe("新对话与生命周期(回归:连点不得堆出多个空对话)", (
     return {
       id,
       title: id === "d1" ? "新对话" : "排查",
-      approvalMode: "read_only_auto",
+      approvalMode: "manual",
       boundSessionId: null,
       workspaceId: null,
       profileId: "p1",
@@ -445,6 +445,30 @@ describe("接入点与记忆", () => {
         selection: { profileId: "p2", model: "kimi-k3" },
       }),
     );
+  });
+
+  it("切到自动档时,把风险同意标记与档位一并交给后端", async () => {
+    useAgentStore.setState({
+      threads: [{ id: "t1" } as never],
+    });
+    api.updateAgentThread.mockResolvedValue({ id: "t1", approvalMode: "auto" });
+    api.getAgentThread.mockResolvedValue(
+      snapshot({ thread: { ...snapshot().thread, approvalMode: "auto" } }),
+    );
+    expect(
+      await useAgentStore.getState().patchThread("t1", {
+        approvalMode: "auto",
+        acceptRisk: true,
+      }),
+    ).toBe(true);
+    expect(api.updateAgentThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: "t1",
+        approvalMode: "auto",
+        acceptRisk: true,
+      }),
+    );
+    expect(useAgentStore.getState().snapshots.t1?.thread.approvalMode).toBe("auto");
   });
 
   it("改默认模型:还没发过消息的空对话跟着换成新默认", async () => {

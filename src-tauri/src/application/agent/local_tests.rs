@@ -143,12 +143,12 @@ fn local_harness() -> LocalHarness {
     }
 }
 
-/// 绑定了工作区的运行上下文(只读自动,改动需批准)。
+/// 绑定了工作区的运行上下文(手动档:只读自动,改动需批准)。
 fn workspace_context() -> Arc<RunContext> {
     Arc::new(RunContext {
         thread_id: "thread-l".into(),
         run_id: "run-l".into(),
-        approval: ApprovalMode::ReadOnlyAuto,
+        approval: ApprovalMode::Manual,
         bound_conn_id: None,
         workspace: Some(WorkspaceScope {
             id: "w1".into(),
@@ -324,6 +324,40 @@ async fn local_exec_runs_in_workspace_cwd_and_emits_local_target_state() {
     }
 }
 
+/// 自动档:本机命令不再询问,直接执行(用户开启自动模式时已知情同意),
+/// 全程不出现待批准请求 —— 否则界面会留一个永远没人处理的"等你批准"。
+#[tokio::test]
+async fn auto_mode_runs_local_exec_without_asking() {
+    let harness = local_harness();
+    let context = Arc::new(RunContext {
+        approval: ApprovalMode::Auto,
+        ..(*workspace_context()).clone()
+    });
+    let outcome = tokio::time::timeout(Duration::from_secs(3), async {
+        harness
+            .host
+            .invoke(
+                Arc::clone(&context),
+                "local_exec",
+                json!({"command": "echo hi"}),
+            )
+            .await
+    })
+    .await
+    .expect("自动档不得等待审批");
+
+    assert!(outcome.ok, "自动执行应成功:{}", outcome.summary);
+    assert_eq!(
+        harness.exec.calls.lock().unwrap().len(),
+        1,
+        "命令必须真正执行"
+    );
+    assert!(
+        harness.approvals.pending().await.is_empty(),
+        "自动档不得留下待批准请求"
+    );
+}
+
 #[tokio::test]
 async fn unbound_workspace_reports_clear_error() {
     let harness = local_harness();
@@ -346,30 +380,23 @@ async fn unbound_workspace_reports_clear_error() {
     assert!(harness.exec.calls.lock().unwrap().is_empty());
 }
 
-/// 工具注册口径:未绑定工作区时 local_ 工具不进模型工具表;仅只读档不注册写类本机工具。
+/// 工具注册口径:未绑定工作区时 local_ 工具不进模型工具表;绑定后本机的只读与改动工具
+/// 都注册 —— 要不要批准由档位在执行时判定,不再靠"不注册"来拦。
 #[test]
-fn tools_for_filters_local_tools_by_workspace_and_mode() {
+fn tools_for_filters_local_tools_by_workspace() {
     use super::tools::tools_for;
     let names =
         |tools: Vec<&super::tools::ToolSpec>| tools.iter().map(|t| t.name).collect::<Vec<_>>();
-    let unbound = tools_for(ApprovalMode::AllConfirm, true, false);
+    let unbound = tools_for(true, false);
     assert!(
         !names(unbound).iter().any(|name| name.starts_with("local_")),
         "未绑定工作区不得注册本机工具"
     );
-    let bound = tools_for(ApprovalMode::AllConfirm, true, true);
-    let bound_names = names(bound);
-    assert!(bound_names.contains(&"local_exec"));
+    let bound_names = names(tools_for(true, true));
+    assert!(
+        bound_names.contains(&"local_read_file"),
+        "本机只读工具照常注册"
+    );
+    assert!(bound_names.contains(&"local_exec"), "本机命令执行照常注册");
     assert!(bound_names.contains(&"local_write_file"));
-    let readonly_only = tools_for(ApprovalMode::ReadOnlyOnly, true, true);
-    let readonly_names = names(readonly_only);
-    assert!(
-        readonly_names.contains(&"local_read_file"),
-        "只读档保留只读本机工具"
-    );
-    assert!(
-        !readonly_names.contains(&"local_exec"),
-        "仅只读档不得注册本机命令执行"
-    );
-    assert!(!readonly_names.contains(&"local_write_file"));
 }

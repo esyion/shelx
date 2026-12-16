@@ -202,9 +202,9 @@ export type ToolCategory = "read_only" | "mutating" | "connect";
 export type TargetStatus =
   "pending" | "connecting" | "running" | "ok" | "failed" | "denied" | "cancelled" | "awaiting_approval";
 /**
- * 审批模式(枚举带行为,不做自由文本,AGENTS.md §13)。
+ * 审批档位(枚举带行为,不做自由文本,AGENTS.md §13)。
  */
-export type ApprovalMode = "read_only_auto" | "all_confirm" | "read_only_only";
+export type ApprovalMode = "manual" | "auto";
 /**
  * 消息角色。
  */
@@ -458,6 +458,11 @@ export interface CancelRunRequestDto {
  * 新建线程请求。
  */
 export interface CreateThreadRequestDto {
+  /**
+   * 用户是否已在风险确认弹窗里同意开启自动模式;`approval_mode` 为 `auto` 时必须为 true,
+   * 否则后端拒绝(错误码 `AGENT_RISK_NOT_ACCEPTED`)。沿用默认档时可以不传。
+   */
+  acceptRisk: boolean;
   /**
    * 审批档位(不传用设置里的默认档)。
    */
@@ -974,6 +979,11 @@ export interface ThreadSnapshotDto {
  * 修改线程请求(全部可选,只改传入项)。
  */
 export interface UpdateThreadRequestDto {
+  /**
+   * 用户是否已在风险确认弹窗里同意开启自动模式;把档位切到 `auto` 时必须为 true,
+   * 否则后端拒绝(错误码 `AGENT_RISK_NOT_ACCEPTED`)。
+   */
+  acceptRisk: boolean;
   /**
    * 审批档位。
    */

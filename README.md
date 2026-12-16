@@ -66,7 +66,7 @@ Everything stays local: connections live in a local database, credentials go int
 
 - Docked side panel — asks nothing of your workspace while it works
 - Natural-language operations across all configured hosts (offline ones included; it connects on its own)
-- Read-only / automatic execution modes; every write operation is held for per-host approval (once / always / reject), with the full command shown before you decide
+- Manual / auto execution modes: in manual, every write operation is held for per-host approval (allow once / always in this conversation / deny), with the full command shown before you decide; auto skips approval entirely and can only be turned on after an explicit risk acknowledgement
 - Streaming output with a visible chain of thought: reasoning, one timeline step per tool call, per-host progress, and a separate operation log to review everything afterwards
 - Conversations persist: pinned, renamed, auto-named, reusable; an active terminal session can be bound as context, or the assistant roams freely
 - Works with OpenAI (Responses API), Anthropic (Messages API), or a custom verified endpoint; long conversations compact older context automatically while token usage stays visible
@@ -116,7 +116,7 @@ Tauri 2 desktop app with a strict split:
 - Credentials only ever live in the OS keychain (or encrypted fallback); never in plain files, logs, or IPC responses
 - Host keys are verified with TOFU; a changed key cannot be silently accepted
 - No telemetry, no cloud, no accounts, no ads
-- The AI assistant runs remote commands as argv arrays against an allowlist; write operations require explicit per-host approval, and a read-only mode keeps it from touching anything
+- The AI assistant runs remote commands as argv arrays against an allowlist; write operations require explicit per-host approval in manual mode, and auto mode — which skips approval — can only be turned on after an explicit risk acknowledgement
 
 ## Documentation
 

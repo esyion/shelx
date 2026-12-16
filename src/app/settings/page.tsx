@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
-import type { SettingPath, ThemeMode } from "@/types";
+import type { AppSettingsPatch, SettingPath, ThemeMode } from "@/types";
 import { useSettingsStore } from "@/stores/settings";
 import { useUiStore } from "@/stores/ui";
 import { SchemaForm } from "./schema-form";
@@ -77,9 +77,14 @@ export default function SettingsPage() {
   /**
    * 保存单项设置:失败时把后端错误原文交给 toast(行内同时展示),
    * 不用固定文案吞错;成功返回值交给控件触发页面级副作用。
+   * `consent` 是放权类取值(如自动模式)风险确认通过后要一并写回的补丁。
    */
-  const save = (path: SettingPath, value: SettingValue) =>
-    setSetting(path, value).then((result) => {
+  const save = (
+    path: SettingPath,
+    value: SettingValue,
+    consent?: AppSettingsPatch,
+  ) =>
+    setSetting(path, value, consent).then((result) => {
       if (!result.ok && result.error) toast(result.error, "error");
       return result;
     });

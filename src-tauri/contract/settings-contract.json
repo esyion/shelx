@@ -335,12 +335,20 @@
       "kind": {
         "kind": "enum",
         "options": [
-          "read_only_auto",
-          "all_confirm",
-          "read_only_only"
+          "manual",
+          "auto"
         ]
       },
-      "default": "read_only_auto"
+      "default": "manual"
+    },
+    {
+      "path": "agent.autoRiskAccepted",
+      "group": "agent",
+      "unit": null,
+      "kind": {
+        "kind": "hidden"
+      },
+      "default": false
     },
     {
       "path": "agent.maxTurns",
@@ -511,7 +519,8 @@
       "parallelHosts": 4,
       "execTimeoutSecs": 30,
       "localExecTimeoutSecs": 120,
-      "approvalMode": "read_only_auto",
+      "approvalMode": "manual",
+      "autoRiskAccepted": false,
       "injectMemories": true,
       "showReasoning": true
     },

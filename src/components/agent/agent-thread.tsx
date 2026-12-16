@@ -444,7 +444,7 @@ export function AgentThread({ threadId }: { threadId: string }) {
         runningId={running[0] ?? null}
         profileId={snapshot?.thread.profileId ?? ""}
         model={snapshot?.thread.model ?? ""}
-        approvalMode={snapshot?.thread.approvalMode ?? "read_only_auto"}
+        approvalMode={snapshot?.thread.approvalMode ?? "manual"}
         workspaceId={snapshot?.thread.workspaceId ?? null}
         used={usedTokens}
         contextWindow={contextWindow}

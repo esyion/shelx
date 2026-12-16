@@ -2,7 +2,8 @@
 //!
 //! 三条硬规则写在这里而不是模型提示里:
 //! 1. 主机只能来自用户已配置的连接(拒绝幻觉主机名与越权目标);
-//! 2. 写操作按"每台主机"粒度批准,未获批准的台次直接落 `denied`,不执行;
+//! 2. 需要批准的操作按"每台主机"粒度批准,未获批准的台次直接落 `denied`,不执行;
+//!    手动档下除只读外都要批准,自动档下一律直接执行(用户开启时已知情同意);
 //! 3. 每一次工具调用都留审计行,取消不回滚已发出的远端命令这件事必须可见。
 
 use std::collections::HashSet;
@@ -217,8 +218,8 @@ impl ToolHost for SshToolHost {
             .cloned()
             .collect();
 
-        // 审计的 approval 列只记"用户真决定过"的值:自动放行的只读操作记 null,
-        // 命中"本对话内一直允许"的记 AllowedAlways(AGENTS.md §4.1.1 不伪造)。
+        // 审计的 approval 列只记"用户真决定过"的值:按档位自动放行的操作(手动档的只读、
+        // 自动档的全部)记 null,命中"本对话内一直允许"的记 AllowedAlways(AGENTS.md §4.1.1 不伪造)。
         let decisions: Vec<(String, Option<ApprovalDecision>)> = if !needs_approval {
             targets.iter().map(|(id, _)| (id.clone(), None)).collect()
         } else if pending.is_empty() {

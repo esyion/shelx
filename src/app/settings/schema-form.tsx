@@ -8,7 +8,12 @@
 "use client";
 
 import { pickSettingValue } from "@/lib/settings-path";
-import type { AppSettings, SettingPath, SettingSpec } from "@/types";
+import type {
+  AppSettings,
+  AppSettingsPatch,
+  SettingPath,
+  SettingSpec,
+} from "@/types";
 import type { SettingsSaveResult } from "@/stores/settings";
 import { Section } from "./form-controls";
 import { SettingControl, type SettingValue } from "./setting-control";
@@ -21,10 +26,11 @@ export interface SchemaFormProps {
   schema: SettingSpec[];
   /** 当前设置值。 */
   settings: AppSettings;
-  /** 保存回调:路径与值都由契约驱动。 */
+  /** 保存回调:路径与值都由契约驱动;`consent` 是风险确认通过后要一并写回的补丁。 */
   onSave: (
     path: SettingPath,
     value: SettingValue,
+    consent?: AppSettingsPatch,
   ) => Promise<SettingsSaveResult>;
   /** 页面级 path → 保存成功后的副作用(如切换主题);通用渲染器不含业务副作用。 */
   sideEffects?: Partial<Record<SettingPath, (value: SettingValue) => void>>;

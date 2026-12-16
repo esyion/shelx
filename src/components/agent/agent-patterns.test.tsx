@@ -11,8 +11,9 @@
  * 7. 新对话还没有用量、徽标不渲染时,输入区发送键仍右对齐 —— 对齐寄存在永远
  *    在场的发送/停止键上,不寄存在按需渲染的用量徽标上(4578753 引入的回归);
  * 8. 模型选择跟输入区走:键上回显线程当前接入点,选中即按线程落库;
- * 9. 模式切换跟输入区走:档位候选取设置契约,每档说清"选了会发生什么",
- *    选中即按线程落库;+ 占位键没能力就禁用,不摆可点的假开关;
+ * 9. 模式切换跟输入区走:只有手动 / 自动两档,候选取设置契约,每档说清"选了会发生什么";
+ *    选「自动」先弹风险确认,用户同意才带着同意标记按线程落库,取消则什么都不改;
+ *    切回手动直接落库;+ 占位键没能力就禁用,不摆可点的假开关;
  * 10. 面板头部一行:对话切换(Thread Selector)键上回显线程标题、菜单给相对时间;
  *     抬头的台数合并成一枚键,点开才见主机清单,不再单列"在线会话"计数徽章。
  */
@@ -23,6 +24,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -351,7 +353,7 @@ describe("对话输入区(ThreadComposer)", () => {
         runningId={null}
         profileId=""
         model=""
-        approvalMode="read_only_auto"
+        approvalMode="manual"
         workspaceId={null}
         used={0}
         contextWindow={1000}
@@ -371,7 +373,7 @@ describe("对话输入区(ThreadComposer)", () => {
         runningId="r1"
         profileId=""
         model=""
-        approvalMode="read_only_auto"
+        approvalMode="manual"
         workspaceId={null}
         used={400}
         contextWindow={1000}
@@ -390,7 +392,7 @@ describe("对话输入区(ThreadComposer)", () => {
         runningId={null}
         profileId=""
         model=""
-        approvalMode="read_only_auto"
+        approvalMode="manual"
         workspaceId={null}
         used={0}
         contextWindow={1000}
@@ -419,7 +421,7 @@ describe("输入区的模型选择(Model Selector pattern)", () => {
         runningId={null}
         profileId={profileId}
         model={model}
-        approvalMode="read_only_auto"
+        approvalMode="manual"
         workspaceId={null}
         used={0}
         contextWindow={1000}
@@ -509,7 +511,7 @@ describe("发送的前置条件与输入保留", () => {
         runningId={null}
         profileId="p1"
         model="glm-5.3"
-        approvalMode="read_only_auto"
+        approvalMode="manual"
         workspaceId={null}
         used={0}
         contextWindow={1000}
@@ -555,20 +557,19 @@ describe("发送的前置条件与输入保留", () => {
   });
 });
 
-describe("输入区的模式切换(审批档位)", () => {
+describe("输入区的模式切换(手动 / 自动)", () => {
   /** 档位候选照设置契约形状登记,界面不自带一份枚举。 */
   const approvalSpec: SettingSpec = {
-    default: "read_only_auto",
+    default: "manual",
     group: "agent",
-    kind: {
-      kind: "enum",
-      options: ["read_only_auto", "all_confirm", "read_only_only"],
-    },
+    kind: { kind: "enum", options: ["manual", "auto"] },
     path: "agent.approvalMode",
     unit: null,
   };
+  const manualTrigger = "手动:只读自动,改动需批准";
+  const autoTrigger = "自动:无需批准";
 
-  function renderComposer(): void {
+  function renderComposer(approvalMode: "manual" | "auto" = "manual"): void {
     render(
       <ThreadComposer
         threadId="t1"
@@ -576,7 +577,7 @@ describe("输入区的模式切换(审批档位)", () => {
         runningId={null}
         profileId=""
         model=""
-        approvalMode="read_only_auto"
+        approvalMode={approvalMode}
         workspaceId={null}
         used={0}
         contextWindow={1000}
@@ -584,13 +585,17 @@ describe("输入区的模式切换(审批档位)", () => {
     );
   }
 
+  /** 打开模式菜单并选中一档(菜单随即收起)。 */
+  async function pick(trigger: string, option: RegExp): Promise<void> {
+    fireEvent.click(screen.getByRole("button", { name: trigger }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: option }));
+  }
+
   it("键上回显线程当前档位", () => {
     cleanup();
     useSettingsStore.setState({ schema: [approvalSpec] });
     renderComposer();
-    expect(
-      screen.getByRole("button", { name: "只读自动,改动需批准" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: manualTrigger })).toBeTruthy();
   });
 
   it("窄面板退化为档位图标:短标签让位,完整说明不丢", () => {
@@ -598,40 +603,104 @@ describe("输入区的模式切换(审批档位)", () => {
     useSettingsStore.setState({ schema: [approvalSpec] });
     renderComposer();
     const trigger = screen.getByRole("button", {
-      name: "只读自动,改动需批准",
+      name: manualTrigger,
     }) as HTMLButtonElement;
     // 短标签与档位图标仍在键上(CSS 只在窄容器隐藏文字,信息不删)。
-    expect(trigger.textContent).toContain("只读自动");
+    expect(trigger.textContent).toContain("手动");
     expect(trigger.querySelector("svg")).toBeTruthy();
     // 完整档位说明固定在可访问名与悬浮提示里,任何宽度读屏同一口径。
-    expect(trigger.title).toBe("只读自动,改动需批准");
+    expect(trigger.title).toBe(manualTrigger);
   });
 
-  it("每档说清选了会发生什么,选中即按线程落库", async () => {
+  it("只剩两档,每档说清选了会发生什么", async () => {
     cleanup();
     useSettingsStore.setState({ schema: [approvalSpec] });
-    api.updateAgentThread.mockResolvedValue({ id: "t1" });
+    renderComposer();
+    fireEvent.click(screen.getByRole("button", { name: manualTrigger }));
+    await screen.findByRole("menuitemradio", { name: /自动:无需批准/ });
+    const items = screen.getAllByRole("menuitemradio");
+    expect(items).toHaveLength(2);
+    expect(items.every((item) => item.querySelector("svg"))).toBe(true);
+    expect(
+      screen.getByText(/查看类操作自动完成;执行命令、改动服务器或本机文件前/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/助手自动完成任务,不再逐次询问,包括改动服务器和本机文件/),
+    ).toBeTruthy();
+  });
+
+  it("选「自动」先弹风险确认:勾选知情前确认键不可点,取消则什么都不改", async () => {
+    cleanup();
+    useSettingsStore.setState({ schema: [approvalSpec] });
+    api.updateAgentThread.mockClear();
+    renderComposer();
+    await pick(manualTrigger, /自动:无需批准/);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "开启「自动」模式?",
+    });
+    // 清单如实列出会放开的能力,不承诺后端没有的东西。
+    expect(within(dialog).getByText("服务器操作")).toBeTruthy();
+    expect(within(dialog).getByText("本机命令")).toBeTruthy();
+    expect(
+      within(dialog).getByText(/可以读写工作区之外的文件、安装软件/),
+    ).toBeTruthy();
+    const allow = within(dialog).getByRole("button", {
+      name: "允许自动执行",
+    }) as HTMLButtonElement;
+    expect(allow.disabled).toBe(true);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.updateAgentThread).not.toHaveBeenCalled();
+    // 键上仍是原来的档位。
+    expect(screen.getByRole("button", { name: manualTrigger })).toBeTruthy();
+  });
+
+  it("勾选知情并点「允许自动执行」后,带着同意标记把对话切到自动", async () => {
+    cleanup();
+    useSettingsStore.setState({ schema: [approvalSpec] });
+    api.updateAgentThread.mockResolvedValue({ id: "t1", approvalMode: "auto" });
     api.getAgentThread.mockResolvedValue(null);
     renderComposer();
-    fireEvent.click(
-      screen.getByRole("button", { name: "只读自动,改动需批准" }),
-    );
-    const option = await screen.findByRole("menuitemradio", {
-      name: /每一步都要批准/,
+    await pick(manualTrigger, /自动:无需批准/);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "开启「自动」模式?",
     });
-    const items = screen.getAllByRole("menuitemradio");
-    expect(items).toHaveLength(3);
-    expect(items.every((item) => item.querySelector("svg"))).toBe(true);
-    expect(screen.getByText(/包括只读取证,每个操作都先经你确认/)).toBeTruthy();
-    fireEvent.click(option);
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", {
+        name: "我已了解风险,并对自己的数据安全负责",
+      }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "允许自动执行" }));
     await waitFor(() =>
       expect(api.updateAgentThread).toHaveBeenCalledWith(
         expect.objectContaining({
           threadId: "t1",
-          approvalMode: "all_confirm",
+          approvalMode: "auto",
+          // 没有这个标记后端会拒绝切换(进入自动必须经用户同意)。
+          acceptRisk: true,
         }),
       ),
     );
+  });
+
+  it("已是自动档:键面回显「自动」;切回手动直接落库,不再确认", async () => {
+    cleanup();
+    useSettingsStore.setState({ schema: [approvalSpec] });
+    api.updateAgentThread.mockResolvedValue({ id: "t1", approvalMode: "manual" });
+    api.getAgentThread.mockResolvedValue(null);
+    renderComposer("auto");
+    expect(screen.getByRole("button", { name: autoTrigger })).toBeTruthy();
+
+    await pick(autoTrigger, /手动:只读自动/);
+    await waitFor(() =>
+      expect(api.updateAgentThread).toHaveBeenCalledWith(
+        expect.objectContaining({ threadId: "t1", approvalMode: "manual" }),
+      ),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

@@ -11,7 +11,7 @@ use tauri::State;
 use crate::application::agent::events::AgentEvent;
 use crate::application::agent::hub::AgentEventSink;
 use crate::application::agent::{AgentError, PendingApprovalView};
-use crate::domain::agent::{ApprovalDecision, ThreadId};
+use crate::domain::agent::{AgentDomainError, ApprovalDecision, ThreadId};
 use crate::dto::agent::{
     ApprovalDecisionDto, CancelRunRequestDto, CreateThreadRequestDto, DetachRequestDto,
     RespondApprovalRequestDto, ResumeRunRequestDto, SendAcceptedDto, SendMessageRequestDto,
@@ -42,6 +42,11 @@ pub(crate) fn to_ipc_error(err: AgentError) -> IpcError {
     let message = err.to_string();
     match err {
         AgentError::NotFound(_) => IpcError::new(IpcErrorCode::NotFound, message),
+        // 进入自动模式必须经用户同意:给独立错误码,调用方漏掉风险确认时能被精确识别,
+        // 而不是混在「参数不合法」里让人以为是取值写错。
+        AgentError::Domain(AgentDomainError::RiskNotAccepted) => {
+            IpcError::new(IpcErrorCode::AgentRiskNotAccepted, message)
+        }
         AgentError::Invalid(_) | AgentError::Domain(_) | AgentError::Connections(_) => {
             IpcError::new(IpcErrorCode::InvalidArgument, message)
         }
@@ -176,10 +181,16 @@ pub fn create_agent_thread(
         Ok(selection) => selection,
         Err(err) => return IpcResult::err(err),
     };
+    let (approval, accept_risk) = match request.approval_mode {
+        Some(approval) => (approval, request.accept_risk),
+        // 沿用设置里的默认档:默认档能是「自动」,说明用户已在设置页同意过风险。
+        None => (settings_default, true),
+    };
     let draft = crate::application::agent::types::NewThread {
         title: request.title,
         selection,
-        approval: request.approval_mode.unwrap_or(settings_default),
+        approval,
+        accept_risk,
         bound_session_id: request.bound_session_id,
         workspace_id: workspace,
     };
@@ -219,6 +230,7 @@ pub fn update_agent_thread(
                 crate::application::agent::ThreadPatch {
                     title: request.title,
                     approval: request.approval_mode,
+                    accept_risk: request.accept_risk,
                     bound_session_id: bound,
                     workspace_id: workspace,
                     selection,
@@ -429,4 +441,39 @@ pub fn list_agent_audit(
             .audit(&request.thread_id)
             .map(|items| items.into_iter().map(Into::into).collect()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// 未同意风险 → 独立错误码:调用方漏掉风险确认时能被精确识别,不混进「参数不合法」。
+    #[test]
+    fn missing_risk_consent_maps_to_its_own_ipc_code() {
+        let err = to_ipc_error(AgentError::Domain(AgentDomainError::RiskNotAccepted));
+        assert_eq!(err.code, IpcErrorCode::AgentRiskNotAccepted);
+        assert!(err.message.contains("开启自动模式前"), "{}", err.message);
+    }
+
+    /// 接口层如实接收风险同意标记:不传就是没同意,传 true 才算同意。
+    #[test]
+    fn request_dtos_carry_risk_consent() {
+        let update: UpdateThreadRequestDto = serde_json::from_value(json!({
+            "threadId": "t1",
+            "approvalMode": "auto",
+            "acceptRisk": true,
+        }))
+        .expect("解析修改请求");
+        assert!(update.accept_risk);
+        assert_eq!(
+            update.approval_mode,
+            Some(crate::domain::agent::ApprovalMode::Auto)
+        );
+
+        let create: CreateThreadRequestDto =
+            serde_json::from_value(json!({ "approvalMode": "auto" })).expect("解析新建请求");
+        assert!(!create.accept_risk, "不传同意标记就是没同意");
+    }
 }

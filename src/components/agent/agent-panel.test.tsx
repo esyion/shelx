@@ -95,7 +95,7 @@ const snapshot = {
   thread: {
     id: "t1",
     title: "排查 web-01",
-    approvalMode: "read_only_auto",
+    approvalMode: "manual",
     boundSessionId: null,
     profileId: "p1",
     model: "glm-5.3",
@@ -174,7 +174,7 @@ beforeEach(() => {
       {
         id: "t1",
         title: "排查 web-01",
-        approvalMode: "read_only_auto",
+        approvalMode: "manual",
         boundSessionId: null,
         workspaceId: null,
         profileId: "p1",
@@ -483,7 +483,7 @@ describe("新对话连点回归(原缺陷:连点堆出多个空对话)", () => {
     api.createAgentThread.mockResolvedValue({
       id: "d1",
       title: "新对话",
-      approvalMode: "read_only_auto",
+      approvalMode: "manual",
       boundSessionId: null,
       profileId: "p1",
       model: "glm-5.3",

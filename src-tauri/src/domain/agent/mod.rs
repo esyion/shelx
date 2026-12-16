@@ -4,6 +4,7 @@
 //! rig 的类型只允许出现在 `infrastructure/agent/`(防腐层,见 docs/AGENT_DESIGN.md §5.2),
 //! 因此这里定义的是 shelx 自己的词汇,而不是 provider 词汇的转写。
 
+pub mod approval;
 pub mod command_policy;
 pub mod workspace;
 
@@ -12,6 +13,7 @@ mod run_state_tests;
 
 use serde::{Deserialize, Serialize};
 
+pub use approval::ApprovalMode;
 pub use command_policy::{CommandDecision, ToolCategory};
 pub use workspace::{
     is_within, normalize_within, validate_workspace, WorkspacePathError, LOCAL_TARGET_ID,
@@ -58,6 +60,9 @@ pub enum AgentDomainError {
     /// 工作区不存在。
     #[error("工作区不存在")]
     WorkspaceNotFound,
+    /// 用户还没有知情同意自动模式的风险,进入「自动」被拒(见 [`ApprovalMode::switched`])。
+    #[error("开启自动模式前,需要先了解风险并同意")]
+    RiskNotAccepted,
 }
 
 /// 生成字符串标识值对象宏:与 [`crate::domain::connection::ConnId`] 同一套约束口径。
@@ -269,50 +274,6 @@ impl ModelProfile {
     /// 是否官方端点(官方端点无需探测即合规)。
     pub fn is_official(&self) -> bool {
         self.base_url.is_none()
-    }
-}
-
-/// 审批模式(枚举带行为,不做自由文本,AGENTS.md §13)。
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum ApprovalMode {
-    /// 只读工具自动执行,写操作与建连逐次确认。
-    #[default]
-    ReadOnlyAuto,
-    /// 任何工具都要点击确认。
-    AllConfirm,
-    /// 只注册只读工具(写工具不存在于本轮工具集)。
-    ReadOnlyOnly,
-}
-
-impl ApprovalMode {
-    /// 全部取值(供契约与下拉候选)。
-    pub const ALL: [Self; 3] = [Self::ReadOnlyAuto, Self::AllConfirm, Self::ReadOnlyOnly];
-
-    /// 稳定字面量。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ReadOnlyAuto => "read_only_auto",
-            Self::AllConfirm => "all_confirm",
-            Self::ReadOnlyOnly => "read_only_only",
-        }
-    }
-
-    /// 该模式下这一类工具是否需要用户确认。
-    pub fn requires_approval(self, category: ToolCategory) -> bool {
-        match self {
-            Self::ReadOnlyAuto => category != ToolCategory::ReadOnly,
-            Self::AllConfirm => true,
-            // 只读模式:非只读工具根本不会被注册进来,这里再兜一层。
-            Self::ReadOnlyOnly => category != ToolCategory::ReadOnly,
-        }
-    }
-
-    /// 该模式是否允许注册写操作工具。
-    pub fn allows_mutating_tools(self) -> bool {
-        !matches!(self, Self::ReadOnlyOnly)
     }
 }
 
@@ -638,7 +599,7 @@ pub struct ToolCallRecord {
     pub args_json: String,
     /// 状态。
     pub status: TargetStatus,
-    /// 批准决策;系统按档位自动放行的只读操作为 `None`(没有人批准过它)。
+    /// 批准决策;按档位自动放行的操作(手动档的只读、自动档的全部)为 `None`(没有人批准过它)。
     pub approval: Option<ApprovalDecision>,
     /// 输出摘要(已按 `EXCERPT_CHARS` 截断);未执行或无输出为 `None`。
     pub output_excerpt: Option<String>,

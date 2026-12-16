@@ -16,8 +16,11 @@ use crate::domain::agent::{ApprovalMode, ThreadLifecycle};
 pub struct ThreadPatch {
     /// 新标题。
     pub title: Option<String>,
-    /// 审批模式。
+    /// 审批档位。
     pub approval: Option<ApprovalMode>,
+    /// 用户是否已在界面上确认过自动模式的风险;把档位切到「自动」时必须为 true,
+    /// 否则领域层拒绝这次切换(进入自动是放权,不能只靠界面弹窗把关)。
+    pub accept_risk: bool,
     /// 绑定会话(外层 `Some` 表示要改;内层 `None` 表示解绑)。
     pub bound_session_id: Option<Option<String>>,
     /// 绑定工作区(外层 `Some` 表示要改;内层 `None` 表示解绑)。
@@ -44,8 +47,11 @@ impl AgentService {
     /// 已不可用时换成这次请求里的那一组,避免用户面对"模型不存在"的死错。
     ///
     /// # Errors
-    /// 入参的模型不可用、没有任何可用模型或存储失败。
+    /// 入参的模型不可用、没有任何可用模型、未同意风险却要求自动档或存储失败。
     pub fn create_thread(&self, draft: NewThread) -> Result<ThreadRecord, AgentError> {
+        // 新对话从「手动」出发:指定「自动」必须带用户的明确同意(沿用设置里的默认档时,
+        // 接口层已把用户在设置页给过的那份同意带过来)。
+        ApprovalMode::Manual.switched(draft.approval, draft.accept_risk)?;
         let selection = match draft.selection {
             Some(selection) => {
                 self.require_selection(&selection)?;
@@ -142,7 +148,7 @@ impl AgentService {
     /// 回到"最近"组,不会因为置过一次顶就窜到列表最前。
     ///
     /// # Errors
-    /// 线程不存在、工作区/模型接入点不存在、入参非法或存储失败。
+    /// 线程不存在、工作区/模型接入点不存在、入参非法、未同意风险却切到自动档或存储失败。
     pub fn update_thread(
         &self,
         thread_id: &str,
@@ -164,7 +170,11 @@ impl AgentService {
             thread.title = title.trim().chars().take(80).collect();
         }
         if let Some(mode) = patch.approval {
-            thread.approval = mode;
+            // 进入「自动」是放权:没有用户的明确同意,领域层直接拒绝(AGENTS.md §7)。
+            thread.approval = thread.approval.switched(mode, patch.accept_risk)?;
+            if mode == ApprovalMode::Auto {
+                tracing::info!(thread_id = %thread.id, "用户已确认风险,对话切换到自动模式");
+            }
         }
         if let Some(bound) = patch.bound_session_id {
             thread.bound_session_id = bound;

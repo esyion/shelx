@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use serde_json::json;
 
 use super::super::ports::{SettingsStore, StoreError};
-use super::{SettingsError, SettingsService};
+use super::{ApprovalMode, SettingsError, SettingsService};
 
 /// 内存版设置端口(端口要求 Send + Sync,用 Mutex)。
 #[derive(Default)]
@@ -184,6 +184,76 @@ fn legacy_token_budget_is_ignored() {
     assert!(svc
         .update(json!({ "agent": { "tokenBudget": 1000000 } }))
         .is_err());
+}
+
+/// 旧版设置里的三档审批取值照常读出并收敛为手动,不能让整个设置文件读不出来。
+#[test]
+fn legacy_approval_modes_read_as_manual() {
+    for legacy in ["read_only_auto", "all_confirm", "read_only_only"] {
+        let store = FakeSettingsStore::default();
+        *store.settings.lock().expect("settings 锁") =
+            Some(format!(r#"{{"agent":{{"approvalMode":"{legacy}"}}}}"#));
+        let svc = SettingsService::new(Box::new(store));
+        let settings = svc.get().unwrap();
+        assert_eq!(
+            settings.agent.approval_mode,
+            ApprovalMode::Manual,
+            "{legacy}"
+        );
+    }
+}
+
+/// 默认档切到「自动」必须带用户的风险同意:只写档位的补丁被拒且不落盘;带上同意记录才保存。
+#[test]
+fn auto_default_requires_risk_consent() {
+    let svc = service();
+    let err = svc
+        .update(json!({ "agent": { "approvalMode": "auto" } }))
+        .unwrap_err();
+    assert!(
+        matches!(&err, SettingsError::Invalid { message, .. } if message.contains("开启自动模式前")),
+        "{err:?}"
+    );
+    assert_eq!(
+        svc.get().unwrap().agent.approval_mode,
+        ApprovalMode::Manual,
+        "被拒的补丁不得落盘"
+    );
+
+    svc.update(json!({ "agent": { "approvalMode": "auto", "autoRiskAccepted": true } }))
+        .unwrap();
+    let saved = svc.get().unwrap();
+    assert_eq!(saved.agent.approval_mode, ApprovalMode::Auto);
+    assert!(saved.agent.auto_risk_accepted);
+}
+
+/// 切回「手动」后同意记录作废:下次再开自动必须重新同意。
+#[test]
+fn switching_back_to_manual_expires_consent() {
+    let svc = service();
+    svc.update(json!({ "agent": { "approvalMode": "auto", "autoRiskAccepted": true } }))
+        .unwrap();
+    svc.update(json!({ "agent": { "approvalMode": "manual" } }))
+        .unwrap();
+    assert!(
+        !svc.get().unwrap().agent.auto_risk_accepted,
+        "同意记录应作废"
+    );
+    assert!(
+        svc.update(json!({ "agent": { "approvalMode": "auto" } }))
+            .is_err(),
+        "没有重新同意就再切自动:仍然被拒"
+    );
+}
+
+/// 文件里出现「自动却没有同意记录」(手改配置)时按手动处理,而不是让设置整体读不出来。
+#[test]
+fn unconsented_auto_in_file_falls_back_to_manual() {
+    let store = FakeSettingsStore::default();
+    *store.settings.lock().expect("settings 锁") =
+        Some(r#"{"agent":{"approvalMode":"auto","autoRiskAccepted":false}}"#.to_owned());
+    let svc = SettingsService::new(Box::new(store));
+    assert_eq!(svc.get().unwrap().agent.approval_mode, ApprovalMode::Manual);
 }
 
 /// 布局:非对象拒绝;对象透传持久化并可读回。

@@ -8,13 +8,18 @@
  *
  * 本组件不出现任何后端字段名:路径由上层按契约传入,提交前做与后端同区间的
  * 本地校验,失败时保留用户刚选的值并把错误定位到本行(AGENTS.md §4.1.1)。
+ *
+ * 放权类取值(文案表登记了 `consent`)先过风险确认:用户同意才保存,并把同意记录随保存
+ * 一并写回 —— 后端对没有同意记录的这类取值会直接拒绝。
  */
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import type { AppSettingsPatch } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { useAutoModeConsent } from "@/components/agent/auto-mode-consent";
 import type { SettingPath, SettingSpec, SettingViolation } from "@/types";
 import type { SettingsSaveResult } from "@/stores/settings";
 import { Row, SwitchRow } from "./form-controls";
@@ -37,10 +42,11 @@ export interface SettingControlProps {
   copy: SettingCopy;
   /** 当前已保存值。 */
   value: unknown;
-  /** 保存回调:路径来自契约,由上层转交 store。 */
+  /** 保存回调:路径来自契约,由上层转交 store;`consent` 是风险确认通过后要一并写回的补丁。 */
   onSave: (
     path: SettingPath,
     value: SettingValue,
+    consent?: AppSettingsPatch,
   ) => Promise<SettingsSaveResult>;
   /** 保存成功后的表现层副作用(如主题切换)。 */
   onSaved?: (value: SettingValue) => void;
@@ -52,6 +58,8 @@ interface SaveFailure {
   value: SettingValue;
   /** 行内错误文案(含区间/单位或后端原文)。 */
   message: string;
+  /** 这次尝试用户已经过了风险确认(重试保存时不再追问)。 */
+  consented: boolean;
 }
 
 /**
@@ -86,6 +94,7 @@ export function SettingControl({
   onSaved,
 }: SettingControlProps) {
   const controlId = useId();
+  const consentDialog = useAutoModeConsent();
   const [failure, setFailure] = useState<SaveFailure | null>(null);
   const shown = failure ? failure.value : value;
 
@@ -94,14 +103,29 @@ export function SettingControl({
    *
    * 越界值不会打后端;失败时把错误定位到本行并保留刚选的值,
    * 成功时清理失败态并触发页面级副作用。
+   *
+   * @param alreadyConsented 重试保存时传入:这次尝试用户已经过风险确认,不再追问。
    */
-  const commit = async (next: SettingValue): Promise<void> => {
+  const commit = async (
+    next: SettingValue,
+    alreadyConsented = false,
+  ): Promise<void> => {
     const local = localViolation(spec, next);
     if (local) {
-      setFailure({ value: next, message: violationText(spec, copy, local, null) });
+      setFailure({
+        value: next,
+        message: violationText(spec, copy, local, null),
+        consented: alreadyConsented,
+      });
       return;
     }
-    const result = await onSave(spec.path, next);
+    // 放权类取值(如自动模式)先过风险确认:用户取消就不保存,下拉停在原来的已保存值。
+    const consent = copy.consent?.value === String(next) ? copy.consent : undefined;
+    const needsConsent = consent !== undefined && next !== value;
+    const agreed =
+      !needsConsent || alreadyConsented || (await consentDialog.confirm());
+    if (!agreed) return;
+    const result = await onSave(spec.path, next, consent?.patch);
     if (result.ok) {
       setFailure(null);
       onSaved?.(next);
@@ -110,6 +134,7 @@ export function SettingControl({
     setFailure({
       value: next,
       message: failureMessage(spec, copy, next, result, value),
+      consented: needsConsent,
     });
   };
 
@@ -140,39 +165,42 @@ export function SettingControl({
 
   const choices = settingChoices(spec, copy, shown);
   return (
-    <Row
-      label={copy.label}
-      hint={copy.hint}
-      controlId={controlId}
-      description={copy.optionHints?.[String(shown)]}
-      error={failure?.message ?? null}
-    >
-      <NativeSelect
-        id={controlId}
-        value={String(shown ?? "")}
-        onChange={(event) => {
-          const choice = choices.find(
-            (candidate) => String(candidate.value) === event.target.value,
-          );
-          if (choice !== undefined) void commit(choice.value);
-        }}
+    <>
+      <Row
+        label={copy.label}
+        hint={copy.hint}
+        controlId={controlId}
+        description={copy.optionHints?.[String(shown)]}
+        error={failure?.message ?? null}
       >
-        {choices.map((choice) => (
-          <option key={String(choice.value)} value={String(choice.value)}>
-            {choice.label}
-          </option>
-        ))}
-      </NativeSelect>
-      {failure && (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => void commit(failure.value)}
+        <NativeSelect
+          id={controlId}
+          value={String(shown ?? "")}
+          onChange={(event) => {
+            const choice = choices.find(
+              (candidate) => String(candidate.value) === event.target.value,
+            );
+            if (choice !== undefined) void commit(choice.value);
+          }}
         >
-          {`重试保存 ${valueLabel(spec, copy, failure.value)}`}
-        </Button>
-      )}
-    </Row>
+          {choices.map((choice) => (
+            <option key={String(choice.value)} value={String(choice.value)}>
+              {choice.label}
+            </option>
+          ))}
+        </NativeSelect>
+        {failure && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void commit(failure.value, failure.consented)}
+          >
+            {`重试保存 ${valueLabel(spec, copy, failure.value)}`}
+          </Button>
+        )}
+      </Row>
+      {consentDialog.dialog}
+    </>
   );
 }
 

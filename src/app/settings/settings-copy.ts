@@ -12,7 +12,15 @@
 import { AUTH_METHOD_OPTIONS } from "@/lib/connection-options";
 import { TERMINAL_FONT_FAMILY_OPTIONS } from "@/lib/terminal-prefs";
 import { TERMINAL_COLOR_SCHEME_OPTIONS } from "@/lib/terminal-schemes";
-import type { SettingPath } from "@/types";
+import type { AppSettingsPatch, SettingPath } from "@/types";
+
+/** 高风险取值的知情同意登记。 */
+export interface SettingConsent {
+  /** 选了它要先过风险确认的候选原值。 */
+  value: string;
+  /** 用户同意后,随本次保存一并写回的补丁(记录"用户已同意",后端据此才放行这个取值)。 */
+  patch: AppSettingsPatch;
+}
 
 /** 单个设置项的表现层文案。 */
 export interface SettingCopy {
@@ -30,6 +38,8 @@ export interface SettingCopy {
   optionHints?: Record<string, string>;
   /** 特定数值的人话覆盖(如保活间隔 0 → 关闭)。 */
   valueLabels?: Record<string, string>;
+  /** 放权类取值要先让用户知情同意(AGENTS.md §4.1.1):确认通过才保存,取消则停在原值。 */
+  consent?: SettingConsent;
 }
 
 /** 由 `{ value, label }` 列表构造候选映射(标签单点定义,不重复抄写)。 */
@@ -65,9 +75,8 @@ const CONFLICT_OPTIONS: Record<string, string> = {
  * 键是契约原值、只能出现在映射里;界面正文一律用中文标签与 `optionHints`。
  */
 const AGENT_APPROVAL_OPTIONS: Record<string, string> = {
-  read_only_auto: "只读自动",
-  all_confirm: "全部确认",
-  read_only_only: "仅只读",
+  manual: "手动",
+  auto: "自动",
 };
 
 /** 设置项文案表(缺失即不渲染)。 */
@@ -168,14 +177,18 @@ export const SETTING_COPY: Partial<Record<SettingPath, SettingCopy>> = {  "appea
   },
   "agent.approvalMode": {
     label: "操作批准方式",
-    hint: "AI 助手执行操作前,需要你批准到什么程度",
+    hint: "新对话默认用哪一档:AI 助手执行操作前,需要你批准到什么程度",
     groupTitle: "AI 助手",
     groupHint: "助手查服务器、批量改动时的默认尺度",
     options: AGENT_APPROVAL_OPTIONS,
     optionHints: {
-      read_only_auto: "查看类操作自动完成,改动服务器要逐台批准",
-      all_confirm: "每一步都要我点批准才继续,包括查看类操作",
-      read_only_only: "只提供查看类工具,助手不会改动服务器",
+      manual: "查看类操作自动完成;执行命令、改动服务器或本机文件要逐次批准",
+      auto: "助手自动完成任务,不再逐次询问,包括改动服务器和本机文件",
+    },
+    // 默认档设成「自动」= 以后每个新对话都不再询问:先过风险确认,同意记录随保存写回。
+    consent: {
+      value: "auto",
+      patch: { agent: { autoRiskAccepted: true } },
     },
   },
   "agent.maxTurns": {

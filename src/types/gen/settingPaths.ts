@@ -26,6 +26,7 @@ export type SettingPath =
   | "window.systemNotifications"
   | "update.autoCheck"
   | "agent.approvalMode"
+  | "agent.autoRiskAccepted"
   | "agent.maxTurns"
   | "agent.batchLimit"
   | "agent.parallelHosts"

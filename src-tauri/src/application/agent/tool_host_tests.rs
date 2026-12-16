@@ -151,12 +151,12 @@ impl AgentStore for NullStore {
 }
 
 /// 挂接全部 fake 的被测执行器与已配置(已存密码)的连接 ID。
-struct Harness {
-    host: Arc<SshToolHost>,
-    approvals: Arc<ApprovalCenter>,
-    transport: Arc<FakeTransport>,
-    secrets: Arc<MemorySecrets>,
-    conn_id: String,
+pub(super) struct Harness {
+    pub(super) host: Arc<SshToolHost>,
+    pub(super) approvals: Arc<ApprovalCenter>,
+    pub(super) transport: Arc<FakeTransport>,
+    pub(super) secrets: Arc<MemorySecrets>,
+    pub(super) conn_id: String,
 }
 
 /// 内存凭据存储 fake(联网搜索密钥放这里;local_tests 复用)。
@@ -216,7 +216,7 @@ impl super::types::WebSearch for FixedSearch {
 }
 
 /// 组装被测件:真实 ConnectionService/SessionService 挂内存 fake 端口。
-fn harness() -> Harness {
+pub(super) fn harness() -> Harness {
     let connections = Arc::new(connection_service());
     let config = connections
         .create_connection(ConnectionDraft {
@@ -317,12 +317,12 @@ impl crate::application::local_ports::WorkspaceFs for RefuseWorkspaceFs {
     }
 }
 
-/// 最小运行上下文(默认"只读自动,改动需批准")。
-fn context() -> Arc<RunContext> {
+/// 最小运行上下文(默认"手动:只读自动,改动需批准")。
+pub(super) fn context() -> Arc<RunContext> {
     Arc::new(RunContext {
         thread_id: "thread-1".into(),
         run_id: "run-1".into(),
-        approval: ApprovalMode::ReadOnlyAuto,
+        approval: ApprovalMode::Manual,
         bound_conn_id: None,
         workspace: None,
         batch_limit: 8,
@@ -424,12 +424,12 @@ async fn host_tool_without_target_reports_missing_target() {
     assert!(outcome.targets.is_empty());
 }
 
-/// 类别与工具链健全性:修复后 Connect 类调用仍走批准门。
+/// 类别与工具链健全性:修复后 Connect 类调用在手动档仍走批准门。
 #[tokio::test]
 async fn ensure_session_category_still_requires_approval() {
     let tool = super::tools::spec("ensure_session").expect("工具应已定义");
     assert_eq!(tool.category_for(None), ToolCategory::Connect);
-    assert!(ApprovalMode::ReadOnlyAuto.requires_approval(ToolCategory::Connect));
+    assert!(ApprovalMode::Manual.requires_approval(ToolCategory::Connect));
 }
 
 /// 联网搜索:配置了密钥即命中回放结果,输出带来源链接(只读类,不经批准门)。

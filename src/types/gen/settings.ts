@@ -84,9 +84,15 @@ export interface AppSettings {
  */
 export interface AgentSettings {
   /**
-   * 审批模式(枚举带行为,不做自由文本,AGENTS.md §13)。
+   * 审批档位(枚举带行为,不做自由文本,AGENTS.md §13)。
    */
-  approvalMode: "read_only_auto" | "all_confirm" | "read_only_only";
+  approvalMode: "manual" | "auto";
+  /**
+   * 用户是否已在风险确认弹窗里同意把默认档设为「自动」。默认档为自动时它必须为 true
+   * (由 `AppSettings::validate` 把关);切回手动后由后端作废,下次再开要重新同意。
+   * 应用内部维护,不在设置界面露出。
+   */
+  autoRiskAccepted: boolean;
   /**
    * 单次批量操作的主机数上限。
    */

@@ -50,6 +50,8 @@ pub enum IpcErrorCode {
     AgentThreadArchived,
     /// Agent:目标主机不在用户配置列表内,或超出批量上限(M5)。
     AgentTargetRejected,
+    /// Agent:用户尚未在风险确认里同意,不能把对话或默认档切到「自动」;前端应先弹出风险确认。
+    AgentRiskNotAccepted,
     /// 未归类的内部错误;details 可携带脱敏上下文。
     Internal,
 }

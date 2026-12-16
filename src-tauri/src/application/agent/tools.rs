@@ -1,12 +1,14 @@
 //! Agent 工具契约:名称、说明、参数 JSON Schema、影响类别(AGENTS.md §4.3 端口定义)。
 //!
-//! 工具说明文本会直接进模型上下文,因此措辞就是给模型的行为约束:
-//! 只读取证、写操作逐台批准、禁止把主机名当参数手写(只能从已配置连接里选)。
+//! 工具说明文本会直接进模型上下文,因此措辞就是给模型的行为约束:禁止把主机名当参数手写
+//! (只能从已配置连接里选)。说明只陈述"这个工具做什么、会不会改动世界" —— 这些事实在
+//! 手动与自动两档下都成立;要不要先请用户批准随档位而变,写在系统提示的「当前会话」里,
+//! 不在工具说明里写死(否则自动档下模型会以为什么都要等批准而停下)。
 
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::domain::agent::{ApprovalMode, ToolCategory};
+use crate::domain::agent::ToolCategory;
 
 /// 类别判定方式:固定类别,或按命令内容判定(`exec`)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +73,7 @@ pub const ALL_TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "exec",
-        description: "在服务器上执行一条命令。必须以 argv 数组给出(禁止 shell 字符串、管道、重定向);命中只读白名单的取证命令自动执行,其它命令需要用户逐台批准。可同时面向多台主机。",
+        description: "在服务器上执行一条命令。必须以 argv 数组给出(禁止 shell 字符串、管道、重定向);命中只读白名单的取证命令属于只读取证,其它命令会改动服务器。可同时面向多台主机。",
         parameters: r#"{"type":"object","properties":{"connIds":{"type":"array","items":{"type":"string"},"description":"目标服务器 id 列表,取自 list_connections"},"argv":{"type":"array","items":{"type":"string"},"description":"命令与参数数组,例如 [\"systemctl\",\"status\",\"nginx\"]"},"timeoutSecs":{"type":"integer","minimum":1,"maximum":120}},"required":["connIds","argv"],"additionalProperties":false}"#,
         policy: ToolPolicy::CommandDriven,
     },
@@ -95,25 +97,25 @@ pub const ALL_TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "write_file",
-        description: "写入或追加远端文本文件。会改动服务器,每台目标都需要用户批准。",
+        description: "写入或追加远端文本文件。会改动服务器。",
         parameters: r#"{"type":"object","properties":{"connIds":{"type":"array","items":{"type":"string"}},"path":{"type":"string"},"content":{"type":"string"},"mode":{"type":"string","enum":["overwrite","append"]}},"required":["connIds","path","content"],"additionalProperties":false}"#,
         policy: ToolPolicy::Fixed(ToolCategory::Mutating),
     },
     ToolSpec {
         name: "remove_path",
-        description: "删除远端文件或空目录。不可恢复,每台目标都需要用户批准。",
+        description: "删除远端文件或空目录。会改动服务器,不可恢复。",
         parameters: r#"{"type":"object","properties":{"connIds":{"type":"array","items":{"type":"string"}},"path":{"type":"string"},"kind":{"type":"string","enum":["file","dir"]}},"required":["connIds","path"],"additionalProperties":false}"#,
         policy: ToolPolicy::Fixed(ToolCategory::Mutating),
     },
     ToolSpec {
         name: "rename_path",
-        description: "重命名/移动远端路径。会改动服务器,每台目标都需要用户批准。",
+        description: "重命名/移动远端路径。会改动服务器。",
         parameters: r#"{"type":"object","properties":{"connIds":{"type":"array","items":{"type":"string"}},"oldPath":{"type":"string"},"newPath":{"type":"string"}},"required":["connIds","oldPath","newPath"],"additionalProperties":false}"#,
         policy: ToolPolicy::Fixed(ToolCategory::Mutating),
     },
     ToolSpec {
         name: "set_permissions",
-        description: "修改远端路径权限位(chmod)。会改动服务器,每台目标都需要用户批准。",
+        description: "修改远端路径权限位(chmod)。会改动服务器。",
         parameters: r#"{"type":"object","properties":{"connIds":{"type":"array","items":{"type":"string"}},"path":{"type":"string"},"mode":{"type":"string","pattern":"^[0-7]{3,4}$"}},"required":["connIds","path","mode"],"additionalProperties":false}"#,
         policy: ToolPolicy::Fixed(ToolCategory::Mutating),
     },
@@ -125,14 +127,14 @@ pub const ALL_TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "remember",
-        description: "把一条运维事实写入共享记忆(跨对话可用)。写入前需要用户确认,禁止写入凭据、密钥或个人隐私。",
+        description: "把一条运维事实写入共享记忆(跨对话可用)。禁止写入凭据、密钥或个人隐私。",
         parameters: r#"{"type":"object","properties":{"content":{"type":"string","maxLength":500},"scope":{"type":"string","enum":["global","connection"]},"connId":{"type":"string"}},"required":["content","scope"],"additionalProperties":false}"#,
         policy: ToolPolicy::Fixed(ToolCategory::Mutating),
     },
     // ---- 本机工作区(local_ 前缀;只在对话绑定了工作区的轮次注册) ----
     ToolSpec {
         name: "local_exec",
-        description: "在用户本机的工作区目录下用系统 shell 执行一条命令(支持管道与重定向)。命令在绑定的工作区根目录运行,每条命令都需要用户批准。需要 PowerShell 等其它 shell 时在命令里显式写出。",
+        description: "在用户本机的工作区目录下用系统 shell 执行一条命令(支持管道与重定向)。命令在绑定的工作区根目录运行,会改动本机。需要 PowerShell 等其它 shell 时在命令里显式写出。",
         parameters: r#"{"type":"object","properties":{"command":{"type":"string","description":"完整 shell 命令,例如 \"npm run build\" 或 \"dir | findstr log\""},"timeoutSecs":{"type":"integer","minimum":1,"maximum":600}},"required":["command"],"additionalProperties":false}"#,
         policy: ToolPolicy::Fixed(ToolCategory::Mutating),
     },
@@ -150,19 +152,19 @@ pub const ALL_TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         name: "local_write_file",
-        description: "写入或追加本机工作区里的文本文件(父目录不存在会创建)。会改动本机文件,需要用户批准。",
+        description: "写入或追加本机工作区里的文本文件(父目录不存在会创建)。会改动本机文件。",
         parameters: r#"{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"},"mode":{"type":"string","enum":["overwrite","append"]}},"required":["path","content"],"additionalProperties":false}"#,
         policy: ToolPolicy::Fixed(ToolCategory::Mutating),
     },
     ToolSpec {
         name: "local_remove_path",
-        description: "删除本机工作区里的单个文件或空目录(不递归;非空目录要先清空)。不可恢复,需要用户批准;不能删除工作区根本身。",
+        description: "删除本机工作区里的单个文件或空目录(不递归;非空目录要先清空)。会改动本机文件,不可恢复;不能删除工作区根本身。",
         parameters: r#"{"type":"object","properties":{"path":{"type":"string"},"kind":{"type":"string","enum":["file","dir"]}},"required":["path"],"additionalProperties":false}"#,
         policy: ToolPolicy::Fixed(ToolCategory::Mutating),
     },
     ToolSpec {
         name: "local_rename_path",
-        description: "重命名/移动本机工作区里的路径(新旧路径都必须在工作区内;目标已存在则拒绝)。需要用户批准。",
+        description: "重命名/移动本机工作区里的路径(新旧路径都必须在工作区内;目标已存在则拒绝)。会改动本机文件。",
         parameters: r#"{"type":"object","properties":{"oldPath":{"type":"string"},"newPath":{"type":"string"}},"required":["oldPath","newPath"],"additionalProperties":false}"#,
         policy: ToolPolicy::Fixed(ToolCategory::Mutating),
     },
@@ -178,18 +180,14 @@ pub fn is_local_tool(name: &str) -> bool {
     name.starts_with("local_")
 }
 
-/// 给定审批模式下允许注册进模型的工具集。
+/// 本轮注册进模型的工具集。
 ///
-/// "只读模式"直接把写工具从工具表里拿掉,而不是注册后再拒绝 —— 模型看不见才不会反复试探。
 /// `web_search` 只在密钥已配置时注册、`local_` 工具只在对话绑定了本机工作区时注册:
-/// 模型看得见却调不通的能力是死状态(AGENTS.md §4.1.1)。
-pub fn tools_for(mode: ApprovalMode, web_search: bool, workspace: bool) -> Vec<&'static ToolSpec> {
+/// 模型看得见却调不通的能力是死状态(AGENTS.md §4.1.1)。两档审批都注册全部工具 ——
+/// 手动档靠批准闸门拦住改动,自动档直接执行;要不要批准由 `RunContext.approval` 在执行时判定。
+pub fn tools_for(web_search: bool, workspace: bool) -> Vec<&'static ToolSpec> {
     ALL_TOOLS
         .iter()
-        .filter(|tool| match tool.policy {
-            ToolPolicy::Fixed(ToolCategory::ReadOnly) => true,
-            _ => mode.allows_mutating_tools(),
-        })
         .filter(|tool| tool.name != "web_search" || web_search)
         .filter(|tool| !is_local_tool(tool.name) || workspace)
         .collect()
