@@ -7,6 +7,49 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 > Versions prior to `0.2.0` were internal iterations before the project
 > was open-sourced; their changes are summarized under "Unreleased / 0.2.0".
 
+## [0.5.4] - 2026-12-16
+
+The AI assistant's approval levels are down to two — **手动** and **自动** —
+and switching to 自动 takes an explicit, informed yes.
+
+### Added
+
+- **自动 mode: the assistant finishes the task without asking.** In 自动 no
+  tool call pauses for approval any more — not commands on your servers, file
+  writes and deletes, local workspace commands or new SSH connections. The
+  mode menu in the composer and 操作批准方式 in settings both offer it.
+- **Turning on 自动 asks you to accept the risk first.** Picking 自动 opens a
+  confirmation that lists what gets released (server operations, local
+  commands, web search). 允许自动执行 stays disabled until 我已了解风险 is
+  ticked; cancelling changes nothing. The same rule is enforced by the
+  backend: a request that switches a conversation, or the default for new
+  conversations, to 自动 without the acknowledgement is rejected
+  (`AGENT_RISK_NOT_ACCEPTED`), so no future entry point can grant it by
+  accident.
+
+### Changed
+
+- **Three approval levels become two.** 只读自动, 全部确认 and 仅只读 are
+  replaced by 手动 and 自动. Every existing conversation and the saved default
+  move to 手动 on first launch: conversations that were 只读自动 behave exactly
+  as before; conversations that were 全部确认 or 仅只读 now follow 手动 too —
+  read-only lookups run on their own, and everything else asks (允许这一次 /
+  本对话内一直允许 / 拒绝). A conversation that was locked to read-only can
+  therefore propose changes again, each one still waiting for your approval.
+- **自动 is visible while it is on.** The mode button in the composer turns
+  amber and reads 自动, so a conversation that no longer asks is recognisable
+  at a glance. Switching back to 手动 needs no confirmation.
+- **The assistant is told which mode it is in.** Tool descriptions and the
+  system prompt no longer claim that every change needs approval; in 自动 the
+  assistant is told that no approval step will appear, so it keeps working
+  instead of stopping to ask, and to keep changes to what the task needs (no
+  deletes, restarts or permission changes you did not ask for).
+- **Database and IPC contract.** Migration `0012` rebuilds `agent_threads` for
+  the two-value `approval_mode` constraint; messages, runs, tool calls and
+  logs are kept. `ApprovalMode` is now `"manual" | "auto"`, thread
+  create/update requests take `acceptRisk`, settings gain the internal
+  `agent.autoRiskAccepted`, and `IpcErrorCode` adds `AGENT_RISK_NOT_ACCEPTED`.
+
 ## [0.5.3] - 2026-12-07
 
 ### Changed
