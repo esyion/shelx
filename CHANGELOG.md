@@ -7,6 +7,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 > Versions prior to `0.2.0` were internal iterations before the project
 > was open-sourced; their changes are summarized under "Unreleased / 0.2.0".
 
+## [0.5.5] - 2026-12-16
+
+- **A calmer AI assistant sidebar.** Thinking steps and tool calls now appear
+  one per line in the order they happened, collapsed by default — no step
+  counts or summaries. The header is a single row (thread title plus search,
+  history, new chat and close), the approval card is a clean white card with
+  per-host 本次允许 / 总是允许 / 拒绝 choices, and the composer is a soft grey
+  pill with the mode button showing just 手动 or 自动.
+
 ## [0.5.4] - 2026-12-16
 
 The AI assistant's approval levels are down to two — **手动** and **自动** —
