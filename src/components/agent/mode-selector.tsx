@@ -1,11 +1,10 @@
 /**
- * 模式切换(审批档位,照 ZCode 输入区左侧的模式菜单:图标 + 选项 + "选了会发生什么")。
+ * 模式切换(审批档位,照 ZCode 输入区左侧的模式菜单:图标 + 档位名)。
  *
  * 只有两档:手动(只读自动、改动逐次批准)与自动(助手自动完成任务、不再询问)。
- * 档位候选直接取设置契约里 `agent.approvalMode` 的枚举,界面不复制一份取值
- * (AGENTS.md §5);每档文案用 `APPROVAL_MODE_DISPLAY` 的标签加效果描述,菜单不另
- * 设大标题(档位自身带说明,少一层皮)。选中值是线程上的 `approvalMode`,切换走
- * `patchThread` 按线程落库。
+ * 界面上只显示档位名「手动」「自动」,不带效果说明。档位候选直接取设置契约里
+ * `agent.approvalMode` 的枚举,界面不复制一份取值(AGENTS.md §5)。选中值是线程上的
+ * `approvalMode`,切换走 `patchThread` 按线程落库。
  *
  * 进入「自动」是放权:先过风险确认弹窗(`useAutoModeConsent`),用户同意后才带着
  * 同意标记保存 —— 后端对没有同意标记的切换会直接拒绝,这里不能绕过弹窗落库;
@@ -13,10 +12,9 @@
  * 一关一开会抢焦点。
  *
  * 触发器图标就是当前档位的图标(拦/闪电),自动档下键面用警示色 —— 一眼看出这个对话
- * 正处在"不再询问"的状态。键上平时显示短标签;助手列可拖到 360px,输入组跟着变窄,
- * 容器查询(`@container` 在 `InputGroup` 上)`@[22rem]` 以下短标签让位、只剩图标 ——
- * 完整档位说明退到 `aria-label` 与悬浮提示里,信息不丢。`aria-label` 固定为完整标签:
- * 菜单与读屏在任何宽度读到同一个名字。
+ * 正处在"不再询问"的状态。助手列可拖到 360px,输入组跟着变窄,容器查询(`@container`
+ * 在 `InputGroup` 上)`@[22rem]` 以下文字让位、只剩图标,档位名留在 `aria-label` 与
+ * 悬浮提示里 —— 菜单与读屏在任何宽度读到同一个名字。
  */
 "use client";
 
@@ -113,11 +111,11 @@ export function ModeSelector({
         >
           <Icon data-icon="inline-start" />
           <span className="hidden whitespace-nowrap @[22rem]:inline">
-            {display.short ?? display.label}
+            {display.label}
           </span>
           <ChevronDown data-icon="inline-end" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-72">
+        <DropdownMenuContent align="start">
           <DropdownMenuGroup>
             <DropdownMenuRadioGroup
               value={approvalMode}
@@ -129,19 +127,9 @@ export function ModeSelector({
                 const Icon = MODE_ICON[mode];
                 return (
                   // 单选菜单选完就收起(Base UI 的单选项默认不收)。
-                  <DropdownMenuRadioItem
-                    key={mode}
-                    value={mode}
-                    closeOnClick
-                    className="items-start gap-2 py-1.5"
-                  >
-                    <Icon className="mt-0.5" />
-                    <span className="flex flex-col items-start gap-0.5">
-                      <span>{APPROVAL_MODE_DISPLAY[mode].label}</span>
-                      <span className="text-xs font-normal text-muted-foreground">
-                        {APPROVAL_MODE_DISPLAY[mode].description}
-                      </span>
-                    </span>
+                  <DropdownMenuRadioItem key={mode} value={mode} closeOnClick>
+                    <Icon />
+                    {APPROVAL_MODE_DISPLAY[mode].label}
                   </DropdownMenuRadioItem>
                 );
               })}

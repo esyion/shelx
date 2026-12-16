@@ -36,8 +36,6 @@ export type AgentDisplay = {
   description: string;
   /** 语义色档位。 */
   tone: AgentTone;
-  /** 空间紧张控件上的短标签(如输入区模式键);不填就复用 `label`。 */
-  short?: string;
 };
 
 /** 事件类别 → 中文。 */
@@ -190,20 +188,16 @@ export const TOOL_CATEGORY_DISPLAY: Record<ToolCategory, AgentDisplay> = {
   },
 };
 
-/** 审批档位 → 中文(只有手动与自动两档;进入自动要先过风险确认,见 `auto-mode-consent.tsx`)。 */
-export const APPROVAL_MODE_DISPLAY: Record<ApprovalMode, AgentDisplay> = {
-  manual: {
-    label: "手动:只读自动,改动需批准",
-    short: "手动",
-    description: "查看类操作自动完成;执行命令、改动服务器或本机文件前,逐次请你批准",
-    tone: "info",
-  },
-  auto: {
-    label: "自动:无需批准",
-    short: "自动",
-    description: "助手自动完成任务,不再逐次询问,包括改动服务器和本机文件",
-    tone: "warning",
-  },
+/**
+ * 审批档位 → 中文:界面上只显示档位名,不带效果说明
+ * (只有手动与自动两档;进入自动要先过风险确认,见 `auto-mode-consent.tsx`)。
+ */
+export const APPROVAL_MODE_DISPLAY: Record<
+  ApprovalMode,
+  Pick<AgentDisplay, "label" | "tone">
+> = {
+  manual: { label: "手动", tone: "info" },
+  auto: { label: "自动", tone: "warning" },
 };
 
 /** 协议 → 中文。 */

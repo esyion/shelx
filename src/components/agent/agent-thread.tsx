@@ -16,11 +16,7 @@ import { Fragment, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ArrowDown, Sparkles } from "lucide-react";
 import type { RunDto, TargetDto } from "@/types";
-import {
-  APPROVAL_MODE_DISPLAY,
-  EVENT_KIND_DISPLAY,
-  foldEvents,
-} from "@/lib/agent-events";
+import { EVENT_KIND_DISPLAY, foldEvents } from "@/lib/agent-events";
 import { chainSegments, type AgentSegment } from "@/lib/agent-chain";
 import { resolveAgentTargets } from "@/app/api";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -219,10 +215,6 @@ export function AgentThread({ threadId }: { threadId: string }) {
     (scope.targets.find((target) => target.online) ?? scope.targets[0])
       ?.connName ?? null;
   const suggestions = buildSuggestions(exemplarName);
-  /** 空态的档位说明与审批档位映射同源(AGENTS.md §4.1.1:提示必须与真实行为一致)。 */
-  const approvalDescription = snapshot
-    ? APPROVAL_MODE_DISPLAY[snapshot.thread.approvalMode].description
-    : "";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -257,8 +249,8 @@ export function AgentThread({ threadId }: { threadId: string }) {
                         <EmptyTitle>问点什么?</EmptyTitle>
                         <EmptyDescription>
                           {snapshot.thread.lifecycle === "draft"
-                            ? `发第一条消息后,这个对话会自动命名并出现在对话列表里。${approvalDescription}`
-                            : approvalDescription}
+                            ? "发第一条消息后,这个对话会自动命名并出现在对话列表里。"
+                            : undefined}
                         </EmptyDescription>
                       </EmptyHeader>
                       <EmptyContent className="items-stretch gap-2">

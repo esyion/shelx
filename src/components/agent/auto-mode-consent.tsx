@@ -45,17 +45,17 @@ const RELEASED_CAPABILITIES: {
   {
     icon: Server,
     title: "服务器操作",
-    detail: "在你配置的服务器上执行命令,读写、删除文件,修改权限",
+    detail: "在服务器上执行命令、读写和删除文件",
   },
   {
     icon: Terminal,
     title: "本机命令",
-    detail: "在你电脑上运行命令:可以读写工作区之外的文件、安装软件、修改系统设置",
+    detail: "在你的电脑上运行命令,不限于工作区",
   },
   {
     icon: Globe,
     title: "联网搜索",
-    detail: "已配置时,把搜索词发给搜索服务并读取公网内容",
+    detail: "已配置时,搜索词会发给搜索服务",
   },
 ];
 
@@ -92,8 +92,7 @@ function AutoModeConsentDialog({
             开启「自动」模式?
           </DialogTitle>
           <DialogDescription>
-            开启后,助手会自动完成任务,不再逐次请你确认,而是直接操作你的服务器和本机。
-            请谨慎开启,这包括:
+            开启后,助手不再询问,直接执行下面的操作:
           </DialogDescription>
         </DialogHeader>
         <ItemGroup className="rounded-lg bg-muted p-2">

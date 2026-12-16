@@ -64,7 +64,6 @@ describe("Agent 中文映射", () => {
       RUN_STATE_DISPLAY,
       TARGET_STATUS_DISPLAY,
       TOOL_CATEGORY_DISPLAY,
-      APPROVAL_MODE_DISPLAY,
     ];
     for (const table of tables) {
       for (const [key, display] of Object.entries(table)) {
@@ -76,12 +75,10 @@ describe("Agent 中文映射", () => {
     }
   });
 
-  it("审批档位文案说明选了会发生什么", () => {
-    // 手动:说清哪些自动、哪些要你点头。
-    expect(APPROVAL_MODE_DISPLAY.manual.description).toContain("逐次请你批准");
-    // 自动:不再询问是它的全部含义,并且带警示色(界面上要一眼认出这是放权状态)。
-    expect(APPROVAL_MODE_DISPLAY.auto.description).toContain("不再逐次询问");
-    expect(APPROVAL_MODE_DISPLAY.auto.description).not.toContain("批准");
+  it("审批档位在界面上只有档位名,自动档带警示色", () => {
+    expect(APPROVAL_MODE_DISPLAY.manual.label).toBe("手动");
+    expect(APPROVAL_MODE_DISPLAY.auto.label).toBe("自动");
+    // 自动 = 不再询问,界面上要一眼认出这是放权状态。
     expect(APPROVAL_MODE_DISPLAY.auto.tone).toBe("warning");
     expect(TARGET_STATUS_DISPLAY.denied.description).toContain("没有执行");
   });

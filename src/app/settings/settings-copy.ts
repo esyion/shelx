@@ -72,7 +72,7 @@ const CONFLICT_OPTIONS: Record<string, string> = {
 /**
  * AI 助手批准方式候选(与 Rust `ApprovalMode` 取值一致)。
  *
- * 键是契约原值、只能出现在映射里;界面正文一律用中文标签与 `optionHints`。
+ * 键是契约原值、只能出现在映射里;界面正文一律用中文标签。
  */
 const AGENT_APPROVAL_OPTIONS: Record<string, string> = {
   manual: "手动",
@@ -177,14 +177,10 @@ export const SETTING_COPY: Partial<Record<SettingPath, SettingCopy>> = {  "appea
   },
   "agent.approvalMode": {
     label: "操作批准方式",
-    hint: "新对话默认用哪一档:AI 助手执行操作前,需要你批准到什么程度",
+    hint: "新对话默认用哪一档",
     groupTitle: "AI 助手",
     groupHint: "助手查服务器、批量改动时的默认尺度",
     options: AGENT_APPROVAL_OPTIONS,
-    optionHints: {
-      manual: "查看类操作自动完成;执行命令、改动服务器或本机文件要逐次批准",
-      auto: "助手自动完成任务,不再逐次询问,包括改动服务器和本机文件",
-    },
     // 默认档设成「自动」= 以后每个新对话都不再询问:先过风险确认,同意记录随保存写回。
     consent: {
       value: "auto",

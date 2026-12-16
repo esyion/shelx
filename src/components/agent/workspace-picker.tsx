@@ -121,7 +121,7 @@ export function WorkspacePicker({
           <PopoverTitle>本机工作区</PopoverTitle>
           <PopoverDescription>
             {current
-              ? "助手能读写这个文件夹里的内容,并在其中执行命令;执行命令前要不要你批准,由左下角的模式决定"
+              ? "助手能读写这个文件夹里的内容,并在其中执行命令"
               : "选择一个本机文件夹,助手就能在里面读写文件、执行命令"}
           </PopoverDescription>
         </PopoverHeader>

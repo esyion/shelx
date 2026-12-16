@@ -11,7 +11,7 @@
  * 7. 新对话还没有用量、徽标不渲染时,输入区发送键仍右对齐 —— 对齐寄存在永远
  *    在场的发送/停止键上,不寄存在按需渲染的用量徽标上(4578753 引入的回归);
  * 8. 模型选择跟输入区走:键上回显线程当前接入点,选中即按线程落库;
- * 9. 模式切换跟输入区走:只有手动 / 自动两档,候选取设置契约,每档说清"选了会发生什么";
+ * 9. 模式切换跟输入区走:只有手动 / 自动两档,候选取设置契约,每档只显示档位名;
  *    选「自动」先弹风险确认,用户同意才带着同意标记按线程落库,取消则什么都不改;
  *    切回手动直接落库;+ 占位键没能力就禁用,不摆可点的假开关;
  * 10. 面板头部一行:对话切换(Thread Selector)键上回显线程标题、菜单给相对时间;
@@ -566,8 +566,8 @@ describe("输入区的模式切换(手动 / 自动)", () => {
     path: "agent.approvalMode",
     unit: null,
   };
-  const manualTrigger = "手动:只读自动,改动需批准";
-  const autoTrigger = "自动:无需批准";
+  const manualTrigger = "手动";
+  const autoTrigger = "自动";
 
   function renderComposer(approvalMode: "manual" | "auto" = "manual"): void {
     render(
@@ -598,35 +598,32 @@ describe("输入区的模式切换(手动 / 自动)", () => {
     expect(screen.getByRole("button", { name: manualTrigger })).toBeTruthy();
   });
 
-  it("窄面板退化为档位图标:短标签让位,完整说明不丢", () => {
+  it("窄面板退化为档位图标:文字让位,档位名留在可访问名与悬浮提示里", () => {
     cleanup();
     useSettingsStore.setState({ schema: [approvalSpec] });
     renderComposer();
     const trigger = screen.getByRole("button", {
       name: manualTrigger,
     }) as HTMLButtonElement;
-    // 短标签与档位图标仍在键上(CSS 只在窄容器隐藏文字,信息不删)。
+    // 档位名与图标仍在键上(CSS 只在窄容器隐藏文字,信息不删)。
     expect(trigger.textContent).toContain("手动");
     expect(trigger.querySelector("svg")).toBeTruthy();
-    // 完整档位说明固定在可访问名与悬浮提示里,任何宽度读屏同一口径。
-    expect(trigger.title).toBe(manualTrigger);
+    // 任何宽度读屏都读到同一个档位名。
+    expect(trigger.title).toBe("手动");
   });
 
-  it("只剩两档,每档说清选了会发生什么", async () => {
+  it("只剩两档,每项只有档位名,不带说明", async () => {
     cleanup();
     useSettingsStore.setState({ schema: [approvalSpec] });
     renderComposer();
     fireEvent.click(screen.getByRole("button", { name: manualTrigger }));
-    await screen.findByRole("menuitemradio", { name: /自动:无需批准/ });
+    await screen.findByRole("menuitemradio", { name: "自动" });
     const items = screen.getAllByRole("menuitemradio");
-    expect(items).toHaveLength(2);
+    expect(items.map((item) => item.textContent?.trim())).toEqual([
+      "手动",
+      "自动",
+    ]);
     expect(items.every((item) => item.querySelector("svg"))).toBe(true);
-    expect(
-      screen.getByText(/查看类操作自动完成;执行命令、改动服务器或本机文件前/),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(/助手自动完成任务,不再逐次询问,包括改动服务器和本机文件/),
-    ).toBeTruthy();
   });
 
   it("选「自动」先弹风险确认:勾选知情前确认键不可点,取消则什么都不改", async () => {
@@ -634,7 +631,7 @@ describe("输入区的模式切换(手动 / 自动)", () => {
     useSettingsStore.setState({ schema: [approvalSpec] });
     api.updateAgentThread.mockClear();
     renderComposer();
-    await pick(manualTrigger, /自动:无需批准/);
+    await pick(manualTrigger, /自动/);
 
     const dialog = await screen.findByRole("dialog", {
       name: "开启「自动」模式?",
@@ -643,7 +640,7 @@ describe("输入区的模式切换(手动 / 自动)", () => {
     expect(within(dialog).getByText("服务器操作")).toBeTruthy();
     expect(within(dialog).getByText("本机命令")).toBeTruthy();
     expect(
-      within(dialog).getByText(/可以读写工作区之外的文件、安装软件/),
+      within(dialog).getByText(/不限于工作区/),
     ).toBeTruthy();
     const allow = within(dialog).getByRole("button", {
       name: "允许自动执行",
@@ -663,7 +660,7 @@ describe("输入区的模式切换(手动 / 自动)", () => {
     api.updateAgentThread.mockResolvedValue({ id: "t1", approvalMode: "auto" });
     api.getAgentThread.mockResolvedValue(null);
     renderComposer();
-    await pick(manualTrigger, /自动:无需批准/);
+    await pick(manualTrigger, /自动/);
 
     const dialog = await screen.findByRole("dialog", {
       name: "开启「自动」模式?",
@@ -694,7 +691,7 @@ describe("输入区的模式切换(手动 / 自动)", () => {
     renderComposer("auto");
     expect(screen.getByRole("button", { name: autoTrigger })).toBeTruthy();
 
-    await pick(autoTrigger, /手动:只读自动/);
+    await pick(autoTrigger, /手动/);
     await waitFor(() =>
       expect(api.updateAgentThread).toHaveBeenCalledWith(
         expect.objectContaining({ threadId: "t1", approvalMode: "manual" }),
