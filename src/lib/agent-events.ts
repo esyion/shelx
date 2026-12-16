@@ -269,13 +269,13 @@ export const MESSAGE_ROLE_DISPLAY: Record<MessageRole, AgentDisplay> = {
 export const APPROVAL_DECISION_DISPLAY: Record<ApprovalDecision, AgentDisplay> =
   {
     allowed_once: {
-      label: "允许这一次",
+      label: "本次允许",
       description: "仅本次执行",
       tone: "success",
     },
     allowed_always: {
-      label: "本对话内一直允许",
-      description: "这台主机同类操作不再询问",
+      label: "总是允许",
+      description: "本对话内,这台主机同类操作不再询问",
       tone: "warning",
     },
     denied: { label: "拒绝", description: "不执行任何操作", tone: "danger" },
@@ -291,6 +291,15 @@ export const TONE_CLASS: Record<AgentTone, string> = {
   success: "text-emerald-600 dark:text-emerald-400",
   warning: "text-amber-600 dark:text-amber-400",
   danger: "text-destructive",
+};
+
+/** 语义色 → 浅底药丸(模式键等轻量提示:浅色底 + 同色文字,不抢正文)。 */
+export const TONE_SOFT_CLASS: Record<AgentTone, string> = {
+  neutral: "bg-dock-surface text-foreground",
+  info: "bg-primary/10 text-primary",
+  success: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  warning: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  danger: "bg-destructive/10 text-destructive",
 };
 
 /** 语义色 → Badge 变体与追加类(与传输状态映射同一档位口径)。 */

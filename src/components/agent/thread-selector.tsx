@@ -50,7 +50,6 @@ import {
 import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { ShelxMark } from "@/components/brand/shelx-mark";
 import { Button } from "@/components/ui/button";
 import { useAgentStore } from "@/stores/agent";
 
@@ -217,16 +216,15 @@ export function ThreadSelector({
       <DropdownMenuTrigger
         render={
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="h-8 min-w-0 flex-1 justify-start gap-2 font-normal"
+            className="h-8 min-w-0 flex-1 justify-start gap-1 px-1.5 text-[15px] font-semibold tracking-tight hover:bg-dock-surface"
             title={active ? label : undefined}
           />
         }
       >
-        <ShelxMark className="size-3.5 shrink-0 text-primary" />
-        <span className="truncate text-xs">{label}</span>
-        <ChevronDown data-icon="inline-end" className="ml-auto" />
+        <span className="truncate">{label}</span>
+        <ChevronDown data-icon="inline-end" className="shrink-0 text-dock-faint" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-60 max-h-96">
         <DropdownMenuGroup>

@@ -1,20 +1,18 @@
 /**
  * 对话输入区(照 shadcn `ai-elements/base/prompt-input` 的 Usage 形状)。
  *
- * `InputGroup` + `InputGroupTextarea` + `block-end` addon:左下角是模式切换(审批
- * 档位),右下角是"模型选择 + 用量徽标 + 发送键"一组,套在带 `ml-auto` 的容器里
- * —— 对齐挂在永远在场的容器上,不能寄存在按需渲染的用量徽标(无用量不渲染)或按
- * 状态切换的某颗键上,否则新对话的发送键会塌到提示文字旁。空闲时是 ↑,运行中换
- * 成停止键(官网口径:同一颗键按状态换图标)。键盘提示(Enter 发送、Shift+Enter
- * 换行)直接当输入框占位文案 —— 底行左侧摆了模式切换,再放一行提示会被挤到换行。
+ * 浅灰圆角输入区:`InputGroup` + `InputGroupTextarea` + `block-end` addon。左下角
+ * 先是模式切换(审批档位),再是本机工作区;右下角是"模型选择 + 用量读数 + 发送键"
+ * 一组,套在带 `ml-auto` 的容器里 —— 对齐挂在永远在场的容器上,不能寄存在按需渲染
+ * 的用量徽标(无用量不渲染)或按状态切换的某颗键上,否则新对话的发送键会塌到提示
+ * 文字旁。空闲时是 ↑,运行中换成停止键(同一颗键按状态换图标)。占位文案是
+ * 「输入消息…」,键盘提示(Enter 发送、Shift+Enter 换行)放进悬浮提示。
  * 发送走 `form.requestSubmit()` 所以提交路径只有一条;对话选的模型不可用时发送键按住并
- * 说明原因,发送被拒时输入留在框里不丢。官网的附件按钮与 Effort 菜
- * 单不放:发送契约里没有附件字段、设置里没有推理力度档位,没有后端能力就不摆假
- * 开关(AGENTS.md §4.1.1,含禁用占位的 + 键)。
+ * 说明原因,发送被拒时输入留在框里不丢。附件按钮与 Effort 菜单不放:发送契约里
+ * 没有附件字段、设置里没有推理力度档位,没有后端能力就不摆假开关(AGENTS.md §4.1.1)。
  *
  * `InputGroup` 同时是容器查询上下文(`@container`):助手列可拖到 360px,底行
- * 靠三段降级吃掉窄宽度 —— 模式键短标签让位(`mode-selector.tsx`)、模型名与
- * tokens 读数截断兜底、右组允许收缩 —— 保证发送键任何宽度都在屏内。
+ * 靠模型名与 tokens 读数截断兜底、右组允许收缩,保证发送键任何宽度都在屏内。
  */
 "use client";
 
@@ -104,15 +102,15 @@ export function ThreadComposer({
         void submit();
       }}
     >
-      {/* 面板底是纯白 `bg-background`,而 `--input` 在浅色下亮度约 98%,落在白底上不可见;
-          换 `--border` + `bg-card` + 投影把输入区抬成一块可见的表面(深色仍走 bg-input/30)。
+      {/* 浅灰圆角输入区(无描边):聚焦时由 InputGroup 的 focus 边框 + 光环接管。
           `@container` 是底行窄宽降级的查询上下文(见文件头注释)。 */}
-      <InputGroup className="@container border-border bg-card shadow-xs">
+      <InputGroup className="@container rounded-[22px] border-transparent bg-dock-surface shadow-none dark:bg-dock-surface">
         <InputGroupTextarea
           aria-label="向 Agent 提问"
-          rows={3}
-          placeholder="Enter 发送，Shift+Enter 换行"
-          className="p-3"
+          rows={2}
+          placeholder="输入消息…"
+          title="Enter 发送,Shift+Enter 换行"
+          className="px-3 pt-3 pb-1 text-sm"
           value={prompt}
           disabled={busy}
           onChange={(event) => setPrompt(event.target.value)}
@@ -123,10 +121,10 @@ export function ThreadComposer({
             }
           }}
         />
-        <InputGroupAddon align="block-end">
-          <WorkspacePicker threadId={threadId} workspaceId={workspaceId} disabled={busy} />
+        <InputGroupAddon align="block-end" className="px-2 pb-2">
           <ModeSelector threadId={threadId} approvalMode={approvalMode} disabled={busy} />
-          <div className="ml-auto flex min-w-0 shrink items-center gap-2">
+          <WorkspacePicker threadId={threadId} workspaceId={workspaceId} disabled={busy} />
+          <div className="ml-auto flex min-w-0 shrink items-center gap-1">
             <ModelSelector
               threadId={threadId}
               profileId={profileId}

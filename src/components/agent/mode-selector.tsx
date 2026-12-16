@@ -11,18 +11,20 @@
  * 用户取消则什么都不改,键上仍是原来的档位。弹窗等菜单收完再开:两个浮层同时
  * 一关一开会抢焦点。
  *
- * 触发器图标就是当前档位的图标(拦/闪电),自动档下键面用警示色 —— 一眼看出这个对话
- * 正处在"不再询问"的状态。助手列可拖到 360px,输入组跟着变窄,容器查询(`@container`
- * 在 `InputGroup` 上)`@[22rem]` 以下文字让位、只剩图标,档位名留在 `aria-label` 与
- * 悬浮提示里 —— 菜单与读屏在任何宽度读到同一个名字。
+ * 触发器上只有档位名与一个下拉箭头(不带图标、不写效果说明);自动档下键面换成
+ * 浅琥珀底 —— 一眼看出这个对话正处在"不再询问"的状态。助手列可拖到 360px,
+ * 档位名只有两个字,任何宽度都留在键上;`aria-label` 与可见文字同口径。
  */
 "use client";
 
 import { useMemo, useRef } from "react";
-import { ChevronDown, Hand, Zap } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { ApprovalMode } from "@/types";
-import { APPROVAL_MODE_DISPLAY, TONE_CLASS } from "@/lib/agent-events";
+import {
+  APPROVAL_MODE_DISPLAY,
+  TONE_SOFT_CLASS,
+} from "@/lib/agent-events";
+import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,12 +37,6 @@ import { InputGroupButton } from "@/components/ui/input-group";
 import { useAgentStore } from "@/stores/agent";
 import { useSettingsStore } from "@/stores/settings";
 import { useAutoModeConsent } from "./auto-mode-consent";
-
-/** 每档一个一眼能认的图标:手动=拦(改动要你点头),自动=闪电(直接执行)。 */
-const MODE_ICON: Record<ApprovalMode, LucideIcon> = {
-  manual: Hand,
-  auto: Zap,
-};
 
 /**
  * 渲染输入区里的模式切换键。
@@ -62,7 +58,6 @@ export function ModeSelector({
   const schema = useSettingsStore((state) => state.schema);
   const consent = useAutoModeConsent();
   const display = APPROVAL_MODE_DISPLAY[approvalMode];
-  const Icon = MODE_ICON[approvalMode];
   /** 用户选了「自动」、菜单正在收起:等菜单关完再弹风险确认。 */
   const pendingAuto = useRef(false);
   /** 审批档位候选直接取后端契约(界面不复制枚举取值,AGENTS.md §5)。 */
@@ -101,21 +96,19 @@ export function ModeSelector({
               type="button"
               size="sm"
               disabled={disabled}
-              className={
-                approvalMode === "auto" ? TONE_CLASS.warning : undefined
-              }
+              className={cn(
+                "rounded-full px-2 text-dock-muted hover:text-foreground",
+                approvalMode === "auto" && TONE_SOFT_CLASS.warning,
+              )}
             />
           }
           aria-label={display.label}
           title={display.label}
         >
-          <Icon data-icon="inline-start" />
-          <span className="hidden whitespace-nowrap @[22rem]:inline">
-            {display.label}
-          </span>
+          <span className="whitespace-nowrap">{display.label}</span>
           <ChevronDown data-icon="inline-end" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
+        <DropdownMenuContent align="start" className="min-w-36 rounded-2xl p-1.5">
           <DropdownMenuGroup>
             <DropdownMenuRadioGroup
               value={approvalMode}
@@ -123,16 +116,17 @@ export function ModeSelector({
                 requestSwitch(value as ApprovalMode)
               }
             >
-              {options.map((mode) => {
-                const Icon = MODE_ICON[mode];
-                return (
-                  // 单选菜单选完就收起(Base UI 的单选项默认不收)。
-                  <DropdownMenuRadioItem key={mode} value={mode} closeOnClick>
-                    <Icon />
-                    {APPROVAL_MODE_DISPLAY[mode].label}
-                  </DropdownMenuRadioItem>
-                );
-              })}
+              {options.map((mode) => (
+                // 单选菜单选完就收起(Base UI 的单选项默认不收)。
+                <DropdownMenuRadioItem
+                  key={mode}
+                  value={mode}
+                  closeOnClick
+                  className="rounded-lg"
+                >
+                  {APPROVAL_MODE_DISPLAY[mode].label}
+                </DropdownMenuRadioItem>
+              ))}
             </DropdownMenuRadioGroup>
           </DropdownMenuGroup>
         </DropdownMenuContent>

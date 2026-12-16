@@ -27,6 +27,7 @@ import { useUiStore } from "@/stores/ui";
 
 const api = vi.hoisted(() => ({
   listAgentThreads: vi.fn(),
+  listAgentAudit: vi.fn(),
   listArchivedAgentThreads: vi.fn(),
   listAgentProfiles: vi.fn(),
   listAgentMemories: vi.fn(),
@@ -198,6 +199,7 @@ beforeEach(() => {
     loading: false,
   });
   api.listAgentThreads.mockResolvedValue([]);
+  api.listAgentAudit.mockResolvedValue([]);
   api.listArchivedAgentThreads.mockResolvedValue([]);
   api.listAgentProfiles.mockResolvedValue([]);
   api.listAgentMemories.mockResolvedValue([]);
@@ -287,28 +289,61 @@ describe("一轮的渲染顺序", () => {
   const at = (container: HTMLElement, needle: string) =>
     container.textContent?.indexOf(needle) ?? -1;
 
-  it("回答排在思考与步骤之下,且全文只有一份", async () => {
+  it("回答排在思考与工具调用之下,且全文只有一份", async () => {
     useAgentStore.setState({ streams: {} });
     const { container } = render(<AgentThread threadId="t1" />);
-    expect(await screen.findByText("执行命令完成")).toBeTruthy();
+    expect(await screen.findByText("执行命令")).toBeTruthy();
     expect(at(container, "web-01 为什么慢")).toBeLessThan(
       at(container, "思考过程"),
     );
     expect(at(container, "思考过程")).toBeLessThan(
-      at(container, "执行命令完成"),
+      at(container, "执行命令"),
     );
-    expect(at(container, "执行命令完成")).toBeLessThan(
+    expect(at(container, "执行命令")).toBeLessThan(
       at(container, "磁盘满了"),
     );
     // 界面只读这一轮的事件日志,不再读 messages 投影,所以回答不会有两份。
     expect(screen.getAllByText("磁盘满了")).toHaveLength(1);
-    // 一轮只有一个 Agent 外壳:思考、步骤、回答排在同一个 Message 里,不各带一份头像。
+    // 一轮只有一个 Agent 外壳:思考、工具调用、回答排在同一个 Message 里,不带头像。
     expect(
       container.querySelectorAll('[data-slot="message-scroller-item"]'),
     ).toHaveLength(2);
     expect(
       container.querySelectorAll('[data-slot="message-avatar"]'),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
+  });
+
+  it("思考与工具调用按发生顺序交错,不按类别归并", async () => {
+    const ev = (seq: number, payload: Record<string, unknown>) =>
+      ({ threadId: "t1", runId: "r1", seq, ...payload });
+    const interleaved = {
+      ...snapshot,
+      runs: [
+        {
+          ...snapshot.runs[0],
+          timeline: [
+            ev(1, { kind: "reasoning_delta", text: "先看磁盘" }),
+            ev(2, { kind: "tool_call", toolName: "exec", category: "read_only", argsJson: '{"argv":["df","-h"]}', callId: "c1" }),
+            ev(3, { kind: "tool_result", toolName: "exec", category: "read_only", argsJson: '{"argv":["df","-h"]}', callId: "c1", status: "ok", summary: "1 台完成" }),
+            ev(4, { kind: "reasoning_delta", text: "再看内存" }),
+            ev(5, { kind: "tool_call", toolName: "tail_log", category: "read_only", argsJson: '{"path":"/var/log/syslog"}', callId: "c2" }),
+            ev(6, { kind: "tool_result", toolName: "tail_log", category: "read_only", argsJson: '{"path":"/var/log/syslog"}', callId: "c2", status: "ok", summary: "1 台完成" }),
+            ev(7, { kind: "text_delta", text: "磁盘满了" }),
+          ],
+        },
+      ],
+    } as unknown as ThreadSnapshotDto;
+    api.getAgentThread.mockResolvedValue(interleaved);
+    useAgentStore.setState({ snapshots: { t1: null }, streams: {} });
+    const { container } = render(<AgentThread threadId="t1" />);
+    await screen.findByText("查看日志末尾");
+    const text = container.textContent ?? "";
+    const positions = ["先看磁盘", "执行命令", "再看内存", "查看日志末尾", "磁盘满了"].map(
+      (needle) => text.indexOf(needle),
+    );
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect([...positions].sort((left, right) => left - right)).toEqual(positions);
+    expect(screen.getAllByText("思考过程")).toHaveLength(2);
   });
 
   it("重开面板先按该轮已发布日志铺底,再续上后到的增量", async () => {
@@ -326,7 +361,7 @@ describe("一轮的渲染顺序", () => {
     api.getAgentThread.mockResolvedValue(inflight);
     useAgentStore.setState({ snapshots: { t1: null }, streams: {} });
     render(<AgentThread threadId="t1" />);
-    await screen.findByText("执行命令完成");
+    await screen.findByText("执行命令");
     expect(screen.queryByText("磁盘满了")).toBeNull();
 
     useAgentStore.getState().applyEvent({
@@ -527,19 +562,29 @@ describe("新对话连点回归(原缺陷:连点堆出多个空对话)", () => {
 });
 
 describe("搜索对话入口", () => {
-  it("触发键在面板头部首行(对话切换之上),点击打开搜索弹窗", async () => {
+  it("头部有搜索键,点击打开搜索弹窗;操作记录由时钟键切换", async () => {
     render(<AppShell />);
     useUiStore.setState({ agentOpen: true });
     await screen.findByLabelText("向 Agent 提问");
-    const trigger = screen.getByRole("button", { name: /搜索对话/ });
-    // 首行:文档流里排在第二行控制键(新对话)之前。
-    const newRow = screen.getByRole("button", { name: "新对话" });
-    expect(
-      trigger.compareDocumentPosition(newRow) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const trigger = screen.getByRole("button", { name: "搜索对话" });
     fireEvent.click(trigger);
     expect(await screen.findByText("搜索历史对话")).toBeTruthy();
+  });
+});
+
+describe("操作记录入口", () => {
+  it("时钟键切到操作记录并收起输入区,再点切回对话", async () => {
+    render(<AppShell />);
+    useUiStore.setState({ agentOpen: true });
+    await screen.findByLabelText("向 Agent 提问");
+    const history = screen.getByRole("button", { name: "操作记录" });
+    expect(history.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(history);
+    expect(history.getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(screen.queryByLabelText("向 Agent 提问")).toBeNull());
+    expect(await screen.findByText("这一轮还没有执行任何操作")).toBeTruthy();
+    fireEvent.click(history);
+    expect(await screen.findByLabelText("向 Agent 提问")).toBeTruthy();
   });
 });
 

@@ -5,8 +5,9 @@
  * 1. 审计轨迹说人话(中文动作 + 连接名 + 耗时),不出现内部工具名与裸 ID;
  * 2. 待批准是"每台一个决定",默认拒绝,提交出去的逐台决策与界面选择一致;
  * 3. 命令与输出用 CodeBlock,不回退成手写 `<pre>`;
- * 4. 思维链一步 = 一次工具调用(扇出的多台合成一步),摘要按时态报步数与未完成的步数;
- * 5. 思考原文整段走 Reasoning 折叠,不被拆成一行行假步骤;
+ * 4. 时间线按发生顺序交错:思考与每次工具调用各占一行、默认折叠,行上只有动作名与
+ *    入参预览,不报步数、不拼摘要;点开才看到逐台状态与入参(CodeBlock);
+ * 5. 思考原文整段走 Reasoning 折叠,不被拆成一行行假步骤,想的时候也不自动展开;
  * 6. 上下文用量按模型窗口报百分比,没有分母就不报百分比、不留空壳;
  * 7. 新对话还没有用量、徽标不渲染时,输入区发送键仍右对齐 —— 对齐寄存在永远
  *    在场的发送/停止键上,不寄存在按需渲染的用量徽标上(4578753 引入的回归);
@@ -39,10 +40,10 @@ import type {
 } from "@/types";
 import { ApprovalCard } from "./approval-card";
 import { AuditList } from "./audit-list";
-import { ChainOfThought } from "./chain-of-thought";
 import { ContextUsage } from "./context-usage";
 import { Reasoning } from "./reasoning";
 import { ThreadComposer } from "./thread-composer";
+import { ToolStep } from "./tool-step";
 import { ThreadHeader } from "./thread-header";
 import { ThreadSelector } from "./thread-selector";
 import { useAgentStore } from "@/stores/agent";
@@ -173,98 +174,106 @@ describe("操作记录(Trace + CodeBlock)", () => {
   });
 });
 
-describe("思维链(Chain of Thought)", () => {
-  /** 两次调用:第一次扇出两台(一台失败),第二次刚开始。 */
-  const steps: AgentToolPart[] = [
-    {
-      type: "tool",
-      id: "c1",
-      toolName: "exec",
-      argsJson: '{"argv":["df","-h"]}',
-      done: true,
-      ok: false,
-      targets: {
-        k1: { connName: "web-01", status: "ok" },
-        k2: { connName: "web-02", status: "failed" },
-      },
+describe("工具调用(Tool Step)", () => {
+  /** 一次已完成的单台调用:带入参。 */
+  const okStep: AgentToolPart = {
+    type: "tool",
+    id: "c1",
+    toolName: "exec",
+    argsJson: '{"argv":["df","-h"]}',
+    done: true,
+    ok: true,
+    targets: { k1: { connName: "web-01", status: "ok" } },
+  };
+  /** 一次扇出两台的调用:一台成功、一台失败。 */
+  const mixedStep: AgentToolPart = {
+    type: "tool",
+    id: "c2",
+    toolName: "exec",
+    argsJson: '{"argv":["df","-h"]}',
+    done: false,
+    targets: {
+      k1: { connName: "web-01", status: "ok" },
+      k2: { connName: "web-02", status: "failed" },
     },
-    {
-      type: "tool",
-      id: "c2",
-      toolName: "tail_log",
-      done: false,
-      targets: { k1: { connName: "web-01", status: "running" } },
-    },
-  ];
+  };
 
-  /** 按给定运行状态渲染思维链。 */
-  function view(overrides: Partial<Parameters<typeof ChainOfThought>[0]> = {}) {
-    return render(
-      <ChainOfThought
-        steps={steps}
-        running
-        activity="正在执行命令"
-        terminal={null}
-        {...overrides}
-      />,
-    );
-  }
-
-  it("一次调用扇出多台也只算一步,摘要按时态报步数", () => {
-    const { unmount } = view();
-    expect(screen.getByText("正在执行命令")).toBeTruthy();
-    unmount();
-    cleanup();
-    view({ running: false, activity: null });
-    // 三次主机进度、两次调用 → 两步;有失败必须说出来。
-    expect(screen.getByText("这一段走了 2 步,其中 1 步没完成")).toBeTruthy();
-    expect(screen.getByText("执行命令：1 台完成，1 台失败")).toBeTruthy();
+  it("行上只有动作名与入参预览,默认折叠,不报步数也不拼摘要", () => {
+    const { container } = render(<ToolStep step={okStep} active={false} />);
+    const trigger = screen.getByRole("button", { name: /执行命令/ });
+    expect(trigger.textContent).toContain("执行命令");
+    expect(trigger.textContent).toContain("df -h");
+    const panel = container.querySelector("[data-slot=trace-collapsible-content]");
+    expect(panel?.hasAttribute("hidden")).toBe(true);
+    expect(container.textContent).not.toMatch(/这一段|走了|摘要/);
   });
 
-  it("运行中摘要展开、步骤先收成一行,点开才看到入参", () => {
-    const { container } = view();
-    const panels = container.querySelectorAll(
-      "[data-slot=trace-collapsible-content]",
-    );
-    // 第一块是摘要(展开),第二块是那一步的明细(默认收起)。
-    expect(panels[0]?.hasAttribute("hidden")).toBe(false);
-    expect(panels[1]?.hasAttribute("hidden")).toBe(true);
-    fireEvent.click(screen.getByText("执行命令：1 台完成，1 台失败"));
-    expect(panels[1]?.hasAttribute("hidden")).toBe(false);
-    expect(screen.getByText("入参")).toBeTruthy();
-    expect(container.querySelector("[data-slot=code-block]")).toBeTruthy();
-    expect(screen.getByText(/df -h/)).toBeTruthy();
+  it("点开才看到逐台状态与入参(CodeBlock,不是手写 pre)", () => {
+    const { container } = render(<ToolStep step={mixedStep} active={false} />);
+    const trigger = screen.getByRole("button", { name: /执行命令失败/ });
+    expect(trigger.textContent).toContain("执行命令失败");
+    fireEvent.click(trigger);
+    const panel = container.querySelector("[data-slot=trace-collapsible-content]");
+    expect(panel?.hasAttribute("hidden")).toBe(false);
+    expect(screen.getByText("执行命令完成")).toBeTruthy();
+    expect(screen.getByText("web-01")).toBeTruthy();
+    expect(screen.getByText("web-02")).toBeTruthy();
+    expect(container.querySelector("[data-slot=code-block]")?.textContent).toContain("df -h");
+    // 命令只在 CodeBlock 里(不手写 <pre>)。
+    const pres = [...container.querySelectorAll("pre")];
+    expect(pres.every((pre) => pre.closest("[data-slot=code-block]"))).toBe(true);
+  });
+
+  it("运行中的行进行中;停下的那一轮不留永远在转的状态", () => {
+    const running: AgentToolPart = {
+      ...okStep,
+      id: "c3",
+      done: false,
+      targets: { k1: { connName: "web-01", status: "running" } },
+    };
+    const rowStatus = (root: HTMLElement) =>
+      root.querySelector(
+        "[data-slot=trace-collapsible-trigger] [data-status=running]",
+      );
+    const first = render(<ToolStep step={running} active />);
+    expect(rowStatus(first.container)).toBeTruthy();
+    first.unmount();
+    const settled = render(<ToolStep step={running} active={false} />);
+    expect(rowStatus(settled.container)).toBeNull();
   });
 
   it("内部枚举原值与工具名不进界面正文", () => {
-    cleanup();
-    const { container } = view({ running: false, activity: null });
+    const { container } = render(<ToolStep step={mixedStep} active={false} />);
     expect(container.textContent).not.toMatch(
       /reasoning_delta|target_state|awaiting_approval/,
     );
     expect(container.textContent).not.toContain("exec");
-    expect(container.textContent).not.toContain("tail_log");
   });
 });
 
 describe("思考过程(Reasoning)", () => {
   const text = "这台机器负载偏高。先看磁盘占用是否满了。";
 
-  it("原文整段呈现,不被拆成一行行假步骤", () => {
-    render(<Reasoning text={text} thinking={false} />);
+  it("一行「思考过程」默认折叠,点开才看到原文(整段呈现,不拆成假步骤)", () => {
+    const { container } = render(<Reasoning text={text} thinking={false} />);
     expect(screen.getByText("思考过程")).toBeTruthy();
+    const panel = container.querySelector("[data-slot=trace-collapsible-content]");
+    expect(panel?.hasAttribute("hidden")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "思考过程" }));
+    expect(panel?.hasAttribute("hidden")).toBe(false);
     expect(screen.getAllByText(text)).toHaveLength(1);
   });
 
-  it("想的时候一行“正在思考”,说完收起", () => {
-    cleanup();
-    render(<Reasoning text={text} thinking />);
-    expect(screen.getByText("正在思考")).toBeTruthy();
-    expect(document.querySelector("[data-status=running]")).toBeTruthy();
+  it("想的时候仍是折叠的一行,只是行状态变成进行中", () => {
+    const { container } = render(<Reasoning text={text} thinking />);
+    expect(screen.getByText("思考过程")).toBeTruthy();
+    expect(screen.queryByText("正在思考")).toBeNull();
+    expect(container.querySelector("[data-status=running]")).toBeTruthy();
+    const panel = container.querySelector("[data-slot=trace-collapsible-content]");
+    expect(panel?.hasAttribute("hidden")).toBe(true);
   });
 
   it("没有推理原文时不留空块", () => {
-    cleanup();
     const { container } = render(<Reasoning text="" thinking />);
     expect(container.textContent).toBe("");
   });
@@ -275,8 +284,8 @@ describe("待批准(每台一个 Item + ToggleGroup)", () => {
     render(<ApprovalCard approval={approval} />);
     expect(screen.getByText(/systemctl restart nginx/)).toBeTruthy();
 
-    fireEvent.click(screen.getAllByRole("button", { name: "允许这一次" })[0]);
-    fireEvent.click(screen.getByRole("button", { name: "提交选择" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "本次允许" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "确认" }));
 
     await waitFor(() => expect(api.respondToolApproval).toHaveBeenCalled());
     const [, choices] = api.respondToolApproval.mock.calls[0] as [
@@ -383,7 +392,7 @@ describe("对话输入区(ThreadComposer)", () => {
     expect((stop.parentElement as HTMLElement).className).toContain("ml-auto");
   });
 
-  it("键盘提示走占位文案,底行不再另放提示被挤换行", () => {
+  it("占位文案是「输入消息…」,键盘提示放进悬浮提示", () => {
     cleanup();
     render(
       <ThreadComposer
@@ -401,7 +410,8 @@ describe("对话输入区(ThreadComposer)", () => {
     const textarea = screen.getByLabelText(
       "向 Agent 提问",
     ) as HTMLTextAreaElement;
-    expect(textarea.placeholder).toBe("Enter 发送，Shift+Enter 换行");
+    expect(textarea.placeholder).toBe("输入消息…");
+    expect(textarea.title).toBe("Enter 发送,Shift+Enter 换行");
     expect(screen.queryByText(/Enter 发送/)).toBeNull();
   });
 });
@@ -598,17 +608,15 @@ describe("输入区的模式切换(手动 / 自动)", () => {
     expect(screen.getByRole("button", { name: manualTrigger })).toBeTruthy();
   });
 
-  it("窄面板退化为档位图标:文字让位,档位名留在可访问名与悬浮提示里", () => {
+  it("键上只有档位名与下拉箭头,可访问名与可见文字同口径", () => {
     cleanup();
     useSettingsStore.setState({ schema: [approvalSpec] });
     renderComposer();
     const trigger = screen.getByRole("button", {
       name: manualTrigger,
     }) as HTMLButtonElement;
-    // 档位名与图标仍在键上(CSS 只在窄容器隐藏文字,信息不删)。
     expect(trigger.textContent).toContain("手动");
     expect(trigger.querySelector("svg")).toBeTruthy();
-    // 任何宽度读屏都读到同一个档位名。
     expect(trigger.title).toBe("手动");
   });
 
@@ -623,7 +631,6 @@ describe("输入区的模式切换(手动 / 自动)", () => {
       "手动",
       "自动",
     ]);
-    expect(items.every((item) => item.querySelector("svg"))).toBe(true);
   });
 
   it("选「自动」先弹风险确认:勾选知情前确认键不可点,取消则什么都不改", async () => {

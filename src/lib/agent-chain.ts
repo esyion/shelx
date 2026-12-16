@@ -1,10 +1,11 @@
 /**
- * 时间线推导:把有序 parts 切成界面段落,并给出每一步的中文措辞。
+ * 时间线推导:把有序 parts 切成界面段落,并给出每次工具调用的中文措辞。
  *
  * 纯函数(AGENTS.md §4.1:纯逻辑下沉 lib,便于单测)。规则只有一条:
- * **连续的同类 part 合成一段,段的顺序就是事件到达的顺序** —— 所以
- * 思考 → 工具 → 思考 会渲染成三块,第二次思考不会接到第一段的文本尾巴上。
- * 一次工具调用 = 思维链的一步(扇出的多台主机合成一步,不刷成 N 行)。
+ * **一个 part 一段,段的顺序就是事件到达的顺序** —— 思考、每次工具调用各占一行,
+ * 想 → 做 → 又想 → 再做 就是四行,不按类别归并、不报步数、不拼摘要;
+ * 用户只看过程本身。连续的回答增量由 `applyEvent` 接成同一段,这里只兜底合并
+ * 相邻的回答段。
  */
 import type {
   AgentPart,
@@ -12,18 +13,12 @@ import type {
   ChainTarget,
   TargetStatus,
 } from "@/types";
-import { toolActionLabel, traceLine } from "./agent-events";
+import { formatToolArgs, toolActionLabel, traceLine } from "./agent-events";
 
 /** `Trace` 认的三档状态(终态不带状态,把话说完)。 */
 export type TraceStatus = "running" | "error" | "pending";
 
-/** 摘要行:文案 + 状态。 */
-export type ChainSummary = {
-  title: string;
-  status?: TraceStatus;
-};
-
-/** 一步展开后的逐台行。 */
+/** 一次工具调用展开后的逐台行。 */
 export type ChainTargetView = {
   /** React key(连接 ID)。 */
   key: string;
@@ -34,12 +29,14 @@ export type ChainTargetView = {
   status?: TraceStatus;
 };
 
-/** 一步的显示形态。 */
+/** 一次工具调用的显示形态。 */
 export type ChainStepView = {
+  /** 行上的动作名(如「执行命令」);失败/未执行把结果说在名字里。 */
   title: string;
-  description: string;
+  /** 入参压成的一行预览(没有入参为空串),行上以等宽小字显示。 */
+  preview: string;
   status?: TraceStatus;
-  /** 有入参、有逐台结果或有收尾摘要才值得再折叠。 */
+  /** 有入参、有逐台结果或有收尾摘要才值得展开。 */
   expandable: boolean;
   /** 逐台行。 */
   targets: ChainTargetView[];
@@ -47,17 +44,20 @@ export type ChainStepView = {
   summary?: string;
 };
 
-/** 时间线上的一段(连续同类 parts 合并成一块界面)。 */
+/** 时间线上的一个片段:思考、工具调用、回答各占一段,顺序即发生顺序。 */
 export type AgentSegment =
   | { kind: "reasoning"; id: string; text: string }
-  | { kind: "tools"; id: string; steps: AgentToolPart[] }
+  | { kind: "tool"; id: string; step: AgentToolPart }
   | { kind: "text"; id: string; text: string };
 
 /** 还没到终态的主机状态(有一台在动,整步就是进行中)。 */
 const IN_FLIGHT: TargetStatus[] = ["connecting", "running", "awaiting_approval"];
 
 /**
- * 把有序 parts 切成渲染段。
+ * 把有序 parts 切成渲染段:一个 part 一段,只有相邻的回答段合并。
+ *
+ * 工具调用不再并成「一段步骤」—— 想 → 做 → 再做 → 又想 的先后关系靠段序保留,
+ * 界面上一行一行排开。
  *
  * @param parts 时间线片段(来自 `applyEvent`)。
  */
@@ -66,18 +66,18 @@ export function chainSegments(parts: AgentPart[]): AgentSegment[] {
   for (const part of parts) {
     const last = segments[segments.length - 1];
     if (part.type === "tool") {
-      if (last?.kind === "tools") {
-        segments[segments.length - 1] = { ...last, steps: [...last.steps, part] };
-        continue;
-      }
-      segments.push({ kind: "tools", id: part.id, steps: [part] });
+      segments.push({ kind: "tool", id: part.id, step: part });
       continue;
     }
-    if (last && last.kind === part.type) {
+    if (part.type === "reasoning") {
+      segments.push({ kind: "reasoning", id: part.id, text: part.text });
+      continue;
+    }
+    if (last?.kind === "text") {
       segments[segments.length - 1] = { ...last, text: last.text + part.text };
       continue;
     }
-    segments.push({ kind: part.type, id: part.id, text: part.text });
+    segments.push({ kind: "text", id: part.id, text: part.text });
   }
   return segments;
 }
@@ -91,123 +91,61 @@ function aggregate(statuses: TargetStatus[]): TraceStatus | undefined {
 }
 
 /** 没有逐台进度的工具(列连接、记记忆)怎么说话:由收尾事件决定,不猜。 */
-function hostlessView(step: AgentToolPart, action: string): ChainStepView {
-  const expandable = Boolean(step.argsJson) || Boolean(step.summary);
+function hostlessView(step: AgentToolPart, action: string, preview: string): ChainStepView {
+  const expandable = Boolean(preview) || Boolean(step.summary);
   if (!step.done) {
-    // 调用已发出但后端还没回结论:说清在等什么,不留空白行,也不谎报完成。
-    return { title: `准备${action}`, description: "", status: "running", expandable, targets: [] };
+    // 调用已发出但后端还没回结论:说清在做什么,不留空白行,也不谎报完成。
+    return { title: action, preview, status: "running", expandable, targets: [] };
   }
-  return {
-    title: step.ok ? `${action}完成` : `${action}失败`,
-    description: "",
-    status: step.ok ? undefined : "error",
-    expandable,
-    targets: [],
-    summary: step.summary,
-  };
+  if (!step.ok) {
+    return {
+      title: `${action}失败`,
+      preview,
+      status: "error",
+      expandable,
+      targets: [],
+      summary: step.summary,
+    };
+  }
+  return { title: action, preview, expandable, targets: [], summary: step.summary };
 }
 
 /**
- * 一步的中文措辞与逐台明细。
+ * 一次工具调用的措辞与逐台明细。
  *
- * 单台直接借用 `traceLine()` 的时态口径(与「操作记录」同一套话),多台报计数;
- * 内部枚举原值不进文案。
+ * 行上只说动作名与入参预览;失败、未执行把结果说在名字里,进行中交给行状态。
+ * 单台/多台不再在行上拼计数 —— 展开后逐台各占一行,状态与连接名各自独立。
+ * 内部枚举原值不进文案(AGENTS.md §4.1.1)。
  *
  * @param step 一次工具调用(含已上报的主机)。
  */
 export function chainStepView(step: AgentToolPart): ChainStepView {
   const action = toolActionLabel(step.toolName);
+  const preview = formatToolArgs(step.argsJson);
   const entries = Object.entries<ChainTarget>(step.targets);
-  if (entries.length === 0) return hostlessView(step, action);
+  if (entries.length === 0) return hostlessView(step, action, preview);
 
   const targets: ChainTargetView[] = entries.map(([key, target]) => {
     const line = traceLine(action, target.status);
     return { key, title: line.title, description: target.connName, status: line.status };
   });
   const statuses = entries.map(([, target]) => target.status);
-  const done = statuses.filter((status) => status === "ok").length;
-  const failed = statuses.filter((status) => status === "failed").length;
+  const ok = statuses.filter((status) => status === "ok").length;
   const blocked = statuses.filter(
     (status) => status === "denied" || status === "cancelled",
   ).length;
   const status = aggregate(statuses);
 
-  let title: string;
-  if (status === "running") {
-    title = `正在${action}`;
-  } else if (failed > 0 && done > 0) {
-    title = `${action}：${done} 台完成，${failed} 台失败`;
-  } else if (failed > 0) {
-    title = `${action}失败`;
-  } else if (blocked > 0 && done === 0) {
-    title = `${action}未执行`;
-  } else if (blocked > 0) {
-    title = `${action}：${done} 台完成，${blocked} 台未执行`;
-  } else {
-    title = `${action}完成`;
-  }
-
-  const description =
-    entries.length === 1
-      ? entries[0][1].connName
-      : status === "running"
-        ? `${entries.length} 台 · ${done} 台已完成`
-        : `${entries.length} 台`;
+  let title = action;
+  if (status === "error") title = `${action}失败`;
+  else if (status === undefined && blocked > 0 && ok === 0) title = `${action}未执行`;
 
   return {
     title,
-    description,
+    preview,
     status,
     expandable: true,
     targets,
     summary: step.summary,
   };
-}
-
-/**
- * 摘要行文案与时态:进行中说"现在在做什么",结束后报步数,有没完成的步必须报出来。
- *
- * 措辞说的是**这一段**,不是整轮:一轮里思考与工具交替出现,工具因此被切成多段,
- * 每段都写"这一轮走了 N 步"就会在同一轮里报出 2/4/1/1/4 五个互相矛盾的步数。
- *
- * @param input.steps 这一段里的步数(一次工具调用算一步)。
- * @param input.running 本轮是否仍在进行。
- * @param input.activity 中文"现在在做什么"(取自事件映射,为空时用兜底文案)。
- * @param input.terminal 已结算的终态类别,未结算为 null。
- * @param input.failedSteps 没完成的步数。
- */
-export function chainSummary(input: {
-  steps: number;
-  running: boolean;
-  activity: string | null;
-  terminal: "run_failed" | "run_cancelled" | null;
-  failedSteps: number;
-}): ChainSummary {
-  if (input.running) return { title: input.activity ?? "正在处理", status: "running" };
-  if (input.terminal === "run_failed") {
-    return { title: `这一段走到第 ${input.steps} 步时失败`, status: "error" };
-  }
-  if (input.terminal === "run_cancelled") {
-    return { title: `这一段走了 ${input.steps} 步后停止` };
-  }
-  if (input.failedSteps > 0) {
-    return {
-      title: `这一段走了 ${input.steps} 步,其中 ${input.failedSteps} 步没完成`,
-      status: "error",
-    };
-  }
-  return { title: `这一段走了 ${input.steps} 步` };
-}
-
-/**
- * 没完成的步数:某台失败,或整步收尾时报告失败。
- *
- * @param steps 这一段里的步骤。
- */
-export function countFailedSteps(steps: AgentToolPart[]): number {
-  return steps.filter(
-    (step) =>
-      Object.values(step.targets).some((target) => target.status === "failed") ||
-      (step.done && step.ok === false),
-  ).length;
 }

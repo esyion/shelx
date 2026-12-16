@@ -111,6 +111,7 @@ function AutoModeConsentDialog({
         <Field orientation="horizontal">
           <Checkbox
             id={checkboxId}
+            className="border-dock-muted"
             checked={understood}
             onCheckedChange={(checked) => setUnderstood(checked)}
           />

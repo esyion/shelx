@@ -100,8 +100,10 @@ describe("Agent 中文映射", () => {
 
   it("逐台决策档位都写成用户能选的后果", () => {
     expect(APPROVAL_DECISION_DISPLAY.denied.description).toContain("不执行");
-    expect(APPROVAL_DECISION_DISPLAY.allowed_always.label).toContain("本对话内");
-    expect(APPROVAL_DECISION_DISPLAY.allowed_once.label).toContain("这一次");
+    expect(APPROVAL_DECISION_DISPLAY.allowed_always.description).toContain("本对话内");
+    expect(APPROVAL_DECISION_DISPLAY.allowed_always.label).toBe("总是允许");
+    expect(APPROVAL_DECISION_DISPLAY.allowed_once.label).toBe("本次允许");
+    expect(APPROVAL_DECISION_DISPLAY.denied.label).toBe("拒绝");
   });
 
   it("轨迹行用一致时态说话,并只给 Trace 认识的四档状态", () => {

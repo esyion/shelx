@@ -67,8 +67,8 @@ export function ModelSelector({
             type="button"
             size="sm"
             disabled={disabled}
-            variant={current ? "default" : "outline"}
-            className="min-w-0 max-w-44 shrink-0"
+            variant="ghost"
+            className="min-w-0 max-w-44 shrink-0 rounded-full px-2 text-dock-muted hover:text-foreground"
             title={
               current
                 ? `${current.label} · ${model}`

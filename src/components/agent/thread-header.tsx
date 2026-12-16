@@ -83,10 +83,16 @@ export function ThreadHeader({
         <Popover>
           <PopoverTrigger
             render={
-              <Button variant="outline" size="xs" title="它能操作哪些服务器" />
+              <Button
+                variant="ghost"
+                size="xs"
+                className="rounded-full bg-dock-surface px-2.5 text-dock-muted hover:bg-dock-surface-strong hover:text-foreground"
+                title="它能操作哪些服务器"
+              />
             }
           >
             {`可操作 ${targets.length} 台`}
+            <ChevronDown data-icon="inline-end" />
           </PopoverTrigger>
           <PopoverContent align="start" className="w-64 gap-2">
             <p className="text-xs font-medium text-popover-foreground">
@@ -127,14 +133,19 @@ export function ThreadHeader({
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button variant="outline" size="xs" disabled={busy}>
-              {activeSession
-                ? `已绑定：${activeSession.serverInfo?.hostname ?? "当前会话"}`
-                : "不绑定会话"}
-              <ChevronDown data-icon="inline-end" />
-            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              className="rounded-full bg-dock-surface px-2.5 text-dock-muted hover:bg-dock-surface-strong hover:text-foreground"
+              disabled={busy}
+            />
           }
-        />
+        >
+          {activeSession
+            ? `已绑定：${activeSession.serverInfo?.hostname ?? "当前会话"}`
+            : "不绑定会话"}
+          <ChevronDown data-icon="inline-end" />
+        </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-56">
           <DropdownMenuGroup>
             {/* <DropdownMenuLabel>把哪台已连上的机器带进上下文</DropdownMenuLabel> */}

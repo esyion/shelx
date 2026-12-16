@@ -7,21 +7,20 @@
  *
  * **一轮只有一条时间线**:轮次来自 `snapshot.runs`(提问 + 该轮已发布的事件日志),
  * 界面把日志交给与流式途中同一个归并器(`foldEvents` / `applyEvent`)还原成
- * 思考段 / 工具步 / 回答段。回答因此天然排在过程之下,重开线程也看得到过程,
- * 不再需要判断"这一份回答由历史消息还是由流式缓冲呈现"(AGENTS.md §5 单点真源)。
+ * 思考段 / 工具调用 / 回答段,按发生顺序交错排开(想 → 做 → 又想 → 再做…),
+ * 思考与每次工具调用各占一行、默认折叠。回答因此天然排在过程之下,重开线程也看得到
+ * 过程,不再需要判断"这一份回答由历史消息还是由流式缓冲呈现"(AGENTS.md §5 单点真源)。
+ * 助手侧不套气泡、不带头像与"正在回答"抬头 —— 过程本身就是状态。
  */
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
-import type { ReactNode } from "react";
 import { ArrowDown, Sparkles } from "lucide-react";
 import type { RunDto, TargetDto } from "@/types";
-import { EVENT_KIND_DISPLAY, foldEvents } from "@/lib/agent-events";
+import { foldEvents } from "@/lib/agent-events";
 import { chainSegments, type AgentSegment } from "@/lib/agent-chain";
 import { resolveAgentTargets } from "@/app/api";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { ShelxMark } from "@/components/brand/shelx-mark";
 import { Button } from "@/components/ui/button";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import {
@@ -32,12 +31,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import {
-  Message,
-  MessageAvatar,
-  MessageContent,
-  MessageHeader,
-} from "@/components/ui/message";
+import { Message, MessageContent } from "@/components/ui/message";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -53,10 +47,10 @@ import { useSettingsStore } from "@/stores/settings";
 import { useAgentStore } from "@/stores/agent";
 import { AgentAnswer } from "./answer";
 import { ApprovalCard } from "./approval-card";
-import { ChainOfThought } from "./chain-of-thought";
 import { Reasoning } from "./reasoning";
 import { ThreadComposer } from "./thread-composer";
 import { ThreadHeader } from "./thread-header";
+import { ToolStep } from "./tool-step";
 
 /**
  * 空态的可点建议(Suggestion pattern:点一下就把这句话发出去)。
@@ -78,31 +72,6 @@ function buildSuggestions(exemplarName: string | null): string[] {
     "把所有机器磁盘使用率超过 80% 的列出来",
     `看看 ${exemplarName} 的 nginx 配置里 upstream 长什么样`,
   ];
-}
-
-/** Agent 侧一段的外壳(助手的答案不套气泡);身份由头像标记,caption 为空时不渲染抬头。 */
-function AgentRow({
-  caption,
-  children,
-}: {
-  caption: string | null;
-  children: ReactNode;
-}) {
-  return (
-    <Message align="start">
-      <MessageAvatar>
-        <Avatar size="sm">
-          <AvatarFallback>
-            <ShelxMark className="size-3.5" />
-          </AvatarFallback>
-        </Avatar>
-      </MessageAvatar>
-      <MessageContent>
-        {caption && <MessageHeader>{caption}</MessageHeader>}
-        {children}
-      </MessageContent>
-    </Message>
-  );
 }
 
 /** 一屏里的一轮:用户的提问 + 这一轮的时间线。 */
@@ -171,17 +140,7 @@ export function AgentThread({ threadId }: { threadId: string }) {
 
   const running = snapshot?.running ?? [];
   const busy = running.length > 0;
-  /** 界面只说"现在在做什么",文案取中文事件映射。 */
-  const activity = stream?.lastKind
-    ? EVENT_KIND_DISPLAY[stream.lastKind]
-    : null;
   const lastKind = stream?.lastKind;
-  /** 终态只从已结算的片段读:没收尾就没有"失败/停止"可说。 */
-  const terminal: "run_failed" | "run_cancelled" | null =
-    stream?.settled &&
-    (lastKind === "run_failed" || lastKind === "run_cancelled")
-      ? lastKind
-      : null;
   /** 设置项 `agent.showReasoning`:关掉后不显示思考原文。 */
   const showReasoning = settings?.agent?.showReasoning ?? true;
   /** 仍在流出的那一轮:它的时间线是缓冲;其余轮次一律读该轮已发布的日志。 */
@@ -271,11 +230,9 @@ export function AgentThread({ threadId }: { threadId: string }) {
                   </MessageScrollerItem>
                 )}
                 {turns.map((turn) => {
-                  const tail = turn.segments[turn.segments.length - 1];
                   /** 只有当前轮的最后一段可能是"正在流出"的那一块。 */
                   const isTail = (index: number) =>
                     turn.live && index === turn.segments.length - 1;
-                  const answering = turn.live && busy && tail?.kind === "text";
                   return (
                     <Fragment key={turn.run.runId}>
                       <MessageScrollerItem
@@ -284,7 +241,7 @@ export function AgentThread({ threadId }: { threadId: string }) {
                       >
                         <Message align="end">
                           <MessageContent>
-                            <Bubble align="end">
+                            <Bubble align="end" variant="muted">
                               <BubbleContent>
                                 <p className="whitespace-pre-wrap">
                                   {turn.run.prompt}
@@ -295,51 +252,47 @@ export function AgentThread({ threadId }: { threadId: string }) {
                         </Message>
                       </MessageScrollerItem>
                       {turn.segments.length > 0 && (
-                        // 一轮的回答是一个 `Message`:思考、步骤、答案按发生顺序排在同一个
-                        // `MessageContent` 里(官方 chat 形态),头像与标题不重复出现。
+                        // 一轮的回答是一个 `Message`:思考、每次工具调用、回答按发生顺序
+                        // 交错排在同一个 `MessageContent` 里(一条时间线,不按类别归并)。
                         <MessageScrollerItem
                           messageId={`${turn.run.runId}:agent`}
                         >
-                          <AgentRow caption={answering ? "正在回答" : null}>
-                            {turn.segments.map((segment, index) => {
-                              if (segment.kind === "reasoning") {
-                                if (!showReasoning) return null;
+                          <Message align="start">
+                            <MessageContent>
+                              {turn.segments.map((segment, index) => {
+                                if (segment.kind === "reasoning") {
+                                  if (!showReasoning) return null;
+                                  return (
+                                    <Reasoning
+                                      key={segment.id}
+                                      text={segment.text}
+                                      thinking={
+                                        isTail(index) &&
+                                        busy &&
+                                        lastKind === "reasoning_delta"
+                                      }
+                                    />
+                                  );
+                                }
+                                if (segment.kind === "tool") {
+                                  return (
+                                    <ToolStep
+                                      key={segment.id}
+                                      step={segment.step}
+                                      active={isTail(index) && busy}
+                                    />
+                                  );
+                                }
                                 return (
-                                  <Reasoning
+                                  <AgentAnswer
                                     key={segment.id}
                                     text={segment.text}
-                                    thinking={
-                                      isTail(index) &&
-                                      busy &&
-                                      lastKind === "reasoning_delta"
-                                    }
+                                    streaming={isTail(index) && busy}
                                   />
                                 );
-                              }
-                              if (segment.kind === "tools") {
-                                return (
-                                  <ChainOfThought
-                                    key={segment.id}
-                                    steps={segment.steps}
-                                    running={isTail(index) && busy}
-                                    activity={
-                                      isTail(index) && busy
-                                        ? (activity?.description ?? null)
-                                        : null
-                                    }
-                                    terminal={isTail(index) ? terminal : null}
-                                  />
-                                );
-                              }
-                              return (
-                                <AgentAnswer
-                                  key={segment.id}
-                                  text={segment.text}
-                                  streaming={isTail(index) && busy}
-                                />
-                              );
-                            })}
-                          </AgentRow>
+                              })}
+                            </MessageContent>
+                          </Message>
                         </MessageScrollerItem>
                       )}
                       {turn.run.state === "failed" && turn.run.error && (

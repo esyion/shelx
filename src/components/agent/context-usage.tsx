@@ -46,7 +46,11 @@ export function ContextUsage({
         delay={10}
         closeDelay={100}
         render={
-          <Button variant="outline" size="sm" className="min-w-0 max-w-24 shrink" />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 min-w-0 max-w-24 shrink rounded-full px-2 text-xs text-dock-faint hover:bg-foreground/5 hover:text-foreground"
+          />
         }
       >
         {/* 无百分比的 tokens 读数较长:窄面板下截断兜底,不把发送键顶出屏。 */}

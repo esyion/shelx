@@ -109,6 +109,7 @@ export function WorkspacePicker({
             type="button"
             size="sm"
             disabled={disabled}
+            className="rounded-full px-2 text-dock-muted hover:text-foreground"
             title={current ? `本机工作区:${current.name}` : "选择本机工作区"}
           />
         }

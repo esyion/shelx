@@ -1,12 +1,13 @@
 /**
  * 时间线推导的行为测试(AGENTS.md §9:测用户可见行为)。
  *
- * 锁四件事:连续同类才合并成一段(想→做→又想是三块不是一块);一次调用算一步
- * (多台合成一步,不刷成 N 行);措辞按时态说话且不出内部枚举;摘要报步数与没完成的步。
+ * 锁三件事:一个 part 一段、顺序即发生顺序(想 → 做 → 再做 → 又想 各占一行,
+ * 不按类别归并);一次工具调用的措辞只给动作名与入参预览,不报步数、不拼摘要;
+ * 失败与未执行说在名字里,内部枚举原值与工具名不进文案。
  */
 import { describe, expect, it } from "vitest";
 import type { AgentPart, AgentToolPart, TargetStatus } from "@/types";
-import { chainSegments, chainStepView, chainSummary, countFailedSteps } from "@/lib/agent-chain";
+import { chainSegments, chainStepView } from "@/lib/agent-chain";
 
 /** 造一步:一次工具调用 + 若干主机的进度。 */
 function step(
@@ -34,169 +35,125 @@ function thinking(text: string, id: string): AgentPart {
 }
 
 describe("时间线分段", () => {
-  it("连续的同类 part 合成一段,顺序不变", () => {
+  it("一个 part 一段,顺序就是发生顺序:想、做、做、又想各占一行", () => {
     const segments = chainSegments([
       thinking("先看磁盘。", "p1"),
       step("exec", { k1: ["web-01", "ok"] }, { id: "a" }),
       step("tail_log", { k1: ["web-01", "ok"] }, { id: "b" }),
       thinking("再看服务。", "p2"),
+      step("exec", { k1: ["web-01", "ok"] }, { id: "c" }),
     ]);
     expect(segments.map((segment) => segment.kind)).toEqual([
       "reasoning",
-      "tools",
+      "tool",
+      "tool",
       "reasoning",
+      "tool",
     ]);
-    const tools = segments[1];
-    expect(tools?.kind === "tools" && tools.steps.map((part) => part.id)).toEqual(["a", "b"]);
+    const ids = segments.map((segment) =>
+      segment.kind === "tool" ? segment.step.id : segment.id,
+    );
+    expect(ids).toEqual(["p1", "a", "b", "p2", "c"]);
   });
 
   it("想→做→又想 的第二次思考是独立一段,不接到第一段尾巴上", () => {
-    const segments = chainSegments([thinking("先看磁盘。", "p1"), step("exec", {}), thinking("再看服务。", "p2")]);
-    const texts = segments.map((segment) => (segment.kind === "tools" ? "[步]" : segment.text));
+    const segments = chainSegments([
+      thinking("先看磁盘。", "p1"),
+      step("exec", {}),
+      thinking("再看服务。", "p2"),
+    ]);
+    const texts = segments.map((segment) =>
+      segment.kind === "tool" ? "[步]" : segment.text,
+    );
     expect(texts).toEqual(["先看磁盘。", "[步]", "再看服务。"]);
+  });
+
+  it("相邻的回答段合并成一段,不拆成多条回答", () => {
+    const segments = chainSegments([
+      { type: "text", id: "t1", text: "磁盘满了" },
+      { type: "text", id: "t2", text: ",先清日志" },
+    ]);
+    expect(segments).toEqual([{ kind: "text", id: "t1", text: "磁盘满了,先清日志" }]);
   });
 });
 
-describe("一步的措辞(一次工具调用)", () => {
-  it("调用刚发出、后端还没开始:说清在等什么,不谎报完成", () => {
+describe("一次工具调用的措辞", () => {
+  it("调用刚发出、后端还没开始:行上是动作名,状态进行中", () => {
     const view = chainStepView(step("exec", {}));
-    expect(view.title).toBe("准备执行命令");
+    expect(view.title).toBe("执行命令");
     expect(view.status).toBe("running");
+    expect(view.preview).toBe("");
     expect(view.expandable).toBe(false);
   });
 
-  it("有入参就值得再展开一层(展开后是 CodeBlock,不是一行行文字)", () => {
+  it("入参压成一行预览,有入参就值得展开", () => {
     const view = chainStepView(step("exec", {}, { argsJson: '{"argv":["df","-h"]}' }));
+    expect(view.preview).toBe("df -h");
     expect(view.expandable).toBe(true);
   });
 
   it("不针对主机的工具靠收尾事件说话,不会永远停在准备中", () => {
     const opened = chainStepView(step("list_connections", {}));
-    expect(opened.title).toBe("准备查看服务器列表");
+    expect(opened.title).toBe("查看服务器列表");
     expect(opened.status).toBe("running");
-    const closedStep = step(
-      "list_connections",
-      {},
-      { done: true, ok: true, summary: "共 9 台,1 台在线" },
+    const closed = chainStepView(
+      step("list_connections", {}, { done: true, ok: true, summary: "共 9 台,1 台在线" }),
     );
-    const closed = chainStepView(closedStep);
-    expect(closed.title).toBe("查看服务器列表完成");
+    expect(closed.title).toBe("查看服务器列表");
     expect(closed.status).toBeUndefined();
     expect(closed.summary).toBe("共 9 台,1 台在线");
-    expect(countFailedSteps([closedStep])).toBe(0);
-    expect(countFailedSteps([step("exec", {}, { done: true, ok: false })])).toBe(1);
+    const failed = chainStepView(step("list_connections", {}, { done: true, ok: false }));
+    expect(failed.title).toBe("查看服务器列表失败");
+    expect(failed.status).toBe("error");
   });
 
-  it("单台:借用操作记录的时态口径,次要说明给连接名", () => {
+  it("单台:行上只说动作名,连接名在展开后的逐台行里", () => {
     const done = chainStepView(step("exec", { k1: ["web-01", "ok"] }));
-    expect(done.title).toBe("执行命令完成");
-    expect(done.description).toBe("web-01");
+    expect(done.title).toBe("执行命令");
     expect(done.status).toBeUndefined();
+    expect(done.targets).toEqual([
+      { key: "k1", title: "执行命令完成", description: "web-01", status: undefined },
+    ]);
     const running = chainStepView(step("exec", { k1: ["web-01", "running"] }));
-    expect(running.title).toBe("正在执行命令");
+    expect(running.title).toBe("执行命令");
     expect(running.status).toBe("running");
   });
 
-  it("多台合成一步:进行中报几台已完成,结束后报成败计数", () => {
+  it("多台不在行上拼计数:一台失败整步报失败,逐台行各自独立", () => {
     const mixed = chainStepView(
       step("exec", { k1: ["web-01", "ok"], k2: ["web-02", "failed"] }),
     );
-    expect(mixed.title).toBe("执行命令：1 台完成，1 台失败");
+    expect(mixed.title).toBe("执行命令失败");
     expect(mixed.status).toBe("error");
-    expect(mixed.description).toBe("2 台");
+    expect(mixed.targets).toEqual([
+      { key: "k1", title: "执行命令完成", description: "web-01", status: undefined },
+      { key: "k2", title: "执行命令失败", description: "web-02", status: "error" },
+    ]);
     const inFlight = chainStepView(
-      step("exec", { k1: ["web-01", "ok"], k2: ["web-02", "running"], k3: ["web-03", "pending"] }),
+      step("exec", { k1: ["web-01", "ok"], k2: ["web-02", "running"] }),
     );
-    expect(inFlight.title).toBe("正在执行命令");
-    expect(inFlight.description).toBe("3 台 · 1 台已完成");
+    expect(inFlight.title).toBe("执行命令");
+    expect(inFlight.status).toBe("running");
   });
 
   it("被拒绝与被取消不得伪装成执行过了", () => {
     expect(chainStepView(step("write_file", { k1: ["web-01", "denied"] })).title).toBe(
       "写入文件未执行",
     );
-    expect(
-      chainStepView(step("write_file", { k1: ["web-01", "ok"], k2: ["web-02", "cancelled"] }))
-        .title,
-    ).toBe("写入文件：1 台完成，1 台未执行");
-  });
-
-  it("展开后的逐台行:一行一台,措辞与状态各自独立", () => {
-    const view = chainStepView(step("exec", { k1: ["web-01", "ok"], k2: ["web-02", "failed"] }));
-    expect(view.targets).toEqual([
-      { key: "k1", title: "执行命令完成", description: "web-01", status: undefined },
-      { key: "k2", title: "执行命令失败", description: "web-02", status: "error" },
-    ]);
+    const partial = chainStepView(
+      step("write_file", { k1: ["web-01", "ok"], k2: ["web-02", "cancelled"] }),
+    );
+    expect(partial.title).toBe("写入文件");
+    expect(partial.status).toBeUndefined();
   });
 
   it("内部枚举原值与工具名不进文案", () => {
     const view = chainStepView(step("exec", { k1: ["web-01", "awaiting_approval"] }));
-    const text = [view.title, view.description, ...view.targets.map((target) => target.title)].join(
+    const text = [view.title, view.preview, ...view.targets.map((target) => target.title)].join(
       " ",
     );
     expect(text).not.toMatch(/exec|awaiting_approval|target_state/);
-    expect(view.title).toBe("正在执行命令");
-  });
-});
-
-describe("摘要行按时态说话", () => {
-  it("进行中用中文的“现在在做什么”,不给枚举原值", () => {
-    expect(
-      chainSummary({
-        steps: 3,
-        running: true,
-        activity: "模型正在写回答",
-        terminal: null,
-        failedSteps: 0,
-      }),
-    ).toEqual({ title: "模型正在写回答", status: "running" });
-    expect(
-      chainSummary({ steps: 1, running: true, activity: null, terminal: null, failedSteps: 0 })
-        .title,
-    ).toBe("正在处理");
-  });
-
-  it("结束后报步数;失败与取消各说各话", () => {
-    const base = { running: false, activity: null, failedSteps: 0 };
-    expect(chainSummary({ ...base, steps: 4, terminal: null }).title).toBe("这一段走了 4 步");
-    expect(chainSummary({ ...base, steps: 4, terminal: "run_failed" })).toEqual({
-      title: "这一段走到第 4 步时失败",
-      status: "error",
-    });
-    expect(chainSummary({ ...base, steps: 2, terminal: "run_cancelled" }).title).toBe(
-      "这一段走了 2 步后停止",
-    );
-  });
-
-  it("回归:摘要说的是这一段,一轮里的多段不得各自宣称整轮步数", () => {
-    const titles = [2, 4, 1].map((steps) =>
-      chainSummary({
-        steps,
-        running: false,
-        activity: null,
-        terminal: null,
-        failedSteps: 0,
-      }).title,
-    );
-    expect(titles).toEqual(["这一段走了 2 步", "这一段走了 4 步", "这一段走了 1 步"]);
-    for (const title of titles) expect(title).not.toContain("这一轮");
-  });
-
-  it("某台没完成要说出来,不能报成顺利走完", () => {
-    expect(
-      chainSummary({
-        steps: 5,
-        running: false,
-        activity: null,
-        terminal: null,
-        failedSteps: 1,
-      }),
-    ).toEqual({ title: "这一段走了 5 步,其中 1 步没完成", status: "error" });
-    expect(
-      countFailedSteps([
-        step("exec", { k1: ["web-01", "ok"] }),
-        step("tail_log", { k1: ["web-01", "failed"], k2: ["web-02", "ok"] }),
-      ]),
-    ).toBe(1);
+    expect(view.title).toBe("执行命令");
+    expect(view.status).toBe("running");
   });
 });

@@ -63,6 +63,11 @@
   --font-serif: Georgia, serif;
   --font-mono: Menlo, monospace;
   --spacing: 0.25rem;
+  /* AI 助手侧栏(简约风):浅灰表面与两级次级文字,浅色主题取值 */
+  --dock-surface: oklch(0.968 0.002 286);
+  --dock-surface-strong: oklch(0.925 0.002 286);
+  --dock-muted: oklch(0.47 0.008 250);
+  --dock-faint: oklch(0.6 0.006 250);
 }
 
 .dark {
@@ -111,6 +116,11 @@
   --font-serif: Georgia, serif;
   --font-mono: Menlo, monospace;
   --spacing: 0.25rem;
+  /* AI 助手侧栏(简约风):深色主题取值 */
+  --dock-surface: oklch(0.205 0 0);
+  --dock-surface-strong: oklch(0.275 0 0);
+  --dock-muted: oklch(0.7 0.006 248);
+  --dock-faint: oklch(0.56 0.006 248);
 }
 
 @theme inline {
@@ -149,6 +159,10 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-dock-surface: var(--dock-surface);
+  --color-dock-surface-strong: var(--dock-surface-strong);
+  --color-dock-muted: var(--dock-muted);
+  --color-dock-faint: var(--dock-faint);
   --font-heading: var(--font-sans);
   --font-sans: Open Sans, sans-serif;
   --radius-2xl: calc(var(--radius) * 1.8);

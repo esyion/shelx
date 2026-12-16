@@ -1,42 +1,32 @@
 /**
- * 待批准提示:每台主机一个 `Item`,决定按钮在 `ItemActions` 里。
+ * 待批准提示:一张白卡片,每台主机一个 `Item`,决定按钮在 `ItemActions` 里。
  *
  * 按 shadcn 口径「待批准是一段提示,不是一行轨迹」,所以它渲染在 `Trace` 之外。
  * 设计约束:
  * - 不提供"全局永久允许执行任意命令",只有本对话内该主机该工具的永久允许;
  * - 未点就不过:超时由后端按拒绝处理,卡片不会悄悄消失;
- * - 必须显示完整命令与目标主机名,禁止只显示内部 ID(AGENTS.md §4.1.1)。
+ * - 必须显示完整命令与目标主机名,禁止只显示内部 ID(AGENTS.md §4.1.1);
+ * - 提交前说清连带后果:批准后已发出的命令无法撤回。
  */
 "use client";
 
 import { useState } from "react";
-import { ShieldAlert } from "lucide-react";
 import type { ApprovalDecision, ApprovalDto } from "@/types";
 import {
   APPROVAL_DECISION_DISPLAY,
-  TONE_BADGE,
-  TONE_CLASS,
-  TOOL_CATEGORY_DISPLAY,
-  WARNING_CARD_CLASS,
-  describeApprovalTargets,
   formatToolArgs,
   toolActionLabel,
 } from "@/lib/agent-events";
-import { cn } from "@/lib/utils";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   CodeBlock,
   CodeBlockContent,
-  CodeBlockHeader,
-  CodeBlockTitle,
 } from "@/components/ui/code-block";
 import {
   Item,
   ItemActions,
   ItemContent,
-  ItemDescription,
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item";
@@ -55,7 +45,6 @@ import { useAgentStore } from "@/stores/agent";
 export function ApprovalCard({ approval }: { approval: ApprovalDto }) {
   const approve = useAgentStore((state) => state.approve);
   const decisions = useAgentStore((state) => state.enums.approvalDecisions);
-  const category = TOOL_CATEGORY_DISPLAY[approval.category];
   const [choices, setChoices] = useState<Record<string, ApprovalDecision>>({});
   const [submitting, setSubmitting] = useState(false);
   /** 未选时的兜底档:后端把最保守的 `denied` 排在候选首位,顺序由 Rust 定。 */
@@ -86,45 +75,36 @@ export function ApprovalCard({ approval }: { approval: ApprovalDto }) {
   }
 
   const args = formatToolArgs(approval.argsJson);
-  const categoryBadge = TONE_BADGE[category.tone];
+  /** 展示顺序:肯定的选项在前、「拒绝」排最后(候选本身仍来自后端枚举,默认档不变)。 */
+  const orderedDecisions = [...decisions].sort(
+    (left, right) => Number(left === "denied") - Number(right === "denied"),
+  );
   return (
-    <Alert className={WARNING_CARD_CLASS}>
-      <AlertTitle className="flex items-center gap-2 text-sm">
-        <ShieldAlert className={cn("size-4", TONE_CLASS.warning)} />
-        {`需要批准：${toolActionLabel(approval.toolName)}`}
-        <Badge variant={categoryBadge.variant} className={categoryBadge.className}>
-          {category.label}
-        </Badge>
-      </AlertTitle>
-      <AlertDescription>{approval.reason}</AlertDescription>
-      <div className="mt-2 flex flex-col gap-3 text-sm">
+    <Card className="gap-0 rounded-[18px] py-0 shadow-xs">
+      <CardContent className="flex flex-col gap-3 p-4 text-sm">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-xs text-dock-faint">需要批准</span>
+          <span className="text-[15px] font-semibold tracking-tight">
+            {toolActionLabel(approval.toolName)}
+          </span>
+        </div>
         {args && (
-          <CodeBlock size="sm">
-            <CodeBlockHeader>
-              <CodeBlockTitle>将要执行的命令</CodeBlockTitle>
-            </CodeBlockHeader>
-            <CodeBlockContent wrap className="max-h-40">
+          <CodeBlock
+            size="sm"
+            className="border-transparent bg-dock-surface dark:bg-dock-surface"
+          >
+            <CodeBlockContent wrap className="max-h-40 px-3 py-2.5">
               {args}
             </CodeBlockContent>
           </CodeBlock>
-        )}
-        {/* 主机清单由下方逐台 Item 呈现;多台时补一句"共几台"看爆炸半径,
-            单台再写一遍"目标主机:xxx"是同一信息第三次出现。 */}
-        {approval.targets.length > 1 && (
-          <p className="text-xs text-muted-foreground">{describeApprovalTargets(approval)}</p>
         )}
         <ItemGroup className="gap-2">
           {approval.targets.map((target) => {
             const decision = choices[target.connId] ?? fallback;
             return (
-              <Item key={target.connId} variant="outline" size="sm">
+              <Item key={target.connId} variant="outline" size="sm" className="rounded-xl">
                 <ItemContent>
                   <ItemTitle>{target.connName}</ItemTitle>
-                  <ItemDescription>
-                    {decision
-                      ? APPROVAL_DECISION_DISPLAY[decision].description
-                      : "正在读取可选决定…"}
-                  </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <ToggleGroup
@@ -139,8 +119,8 @@ export function ApprovalCard({ approval }: { approval: ApprovalDto }) {
                       }
                     }}
                   >
-                    {decisions.map((value) => (
-                      <ToggleGroupItem key={value} value={value} className="px-2 text-xs">
+                    {orderedDecisions.map((value) => (
+                      <ToggleGroupItem key={value} value={value} className="px-2.5 text-xs">
                         {APPROVAL_DECISION_DISPLAY[value].label}
                       </ToggleGroupItem>
                     ))}
@@ -150,24 +130,31 @@ export function ApprovalCard({ approval }: { approval: ApprovalDto }) {
             );
           })}
         </ItemGroup>
-        <p className="text-xs text-muted-foreground">
-          批准后已在发出的命令无法撤回;取消只能阻止尚未开始的主机。
-        </p>
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            onClick={() => void submit()}
-            disabled={submitting || !fallback || decisions.length === 0}
-          >
-            提交选择
-          </Button>
+        <div className="flex items-center gap-2">
+          <p className="min-w-0 flex-1 text-xs leading-snug text-dock-faint">
+            批准后已发出的命令无法撤回;取消只能阻止尚未开始的主机。
+          </p>
           {approval.targets.length > 1 && (
-            <Button size="sm" variant="outline" onClick={() => void allowAll()} disabled={submitting}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="shrink-0 rounded-full"
+              onClick={() => void allowAll()}
+              disabled={submitting}
+            >
               {`全部允许一次（${approval.targets.length} 台）`}
             </Button>
           )}
+          <Button
+            size="sm"
+            className="shrink-0 rounded-full px-4"
+            onClick={() => void submit()}
+            disabled={submitting || !fallback || decisions.length === 0}
+          >
+            确认
+          </Button>
         </div>
-      </div>
-    </Alert>
+      </CardContent>
+    </Card>
   );
 }
