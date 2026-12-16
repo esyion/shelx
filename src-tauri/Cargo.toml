@@ -1,6 +1,6 @@
 [package]
 name = "shelx"
-version = "0.5.4"
+version = "0.5.5"
 description = "shelx - lightweight SSH / SFTP / server-monitor desktop tool"
 authors = ["esyion"]
 edition = "2021"
