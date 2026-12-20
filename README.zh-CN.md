@@ -6,7 +6,7 @@
 
 **SSH 终端 · 文件管理 · 实时监控 · AI 运维助手,一个轻量桌面应用全搞定**
 
-[![License](https://img.shields.io/badge/license-MITNC--1.0-red)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/esyion/shelx?display_name=tag&include_prereleases)](https://github.com/esyion/shelx/releases)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/esyion/shelx/releases)
 
@@ -132,4 +132,4 @@ Tauri 2 桌面应用,前后端职责严格分离:
 
 ## 许可证
 
-[MITNC-1.0](LICENSE) © 2026 esyion
+[MIT](LICENSE) © 2026 esyion

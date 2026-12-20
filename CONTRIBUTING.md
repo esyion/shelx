@@ -104,4 +104,4 @@ Found a vulnerability? **Do not** file a public issue — see
 ## License
 
 By contributing, you agree that your contributions will be licensed under
-the project's [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
+the project's [MIT License](LICENSE).
