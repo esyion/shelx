@@ -6,7 +6,7 @@
 
 **SSH terminal · file manager · live monitoring · AI ops assistant — one lightweight desktop app**
 
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![License](https://img.shields.io/badge/license-MITNC--1.0-red)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/esyion/shelx?display_name=tag&include_prereleases)](https://github.com/esyion/shelx/releases)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/esyion/shelx/releases)
 
@@ -132,4 +132,4 @@ Issues and pull requests are welcome. Please read [AGENTS.md](AGENTS.md) first �
 
 ## License
 
-[MIT](LICENSE) © 2026 esyion
+[MITNC-1.0](LICENSE) © 2026 esyion
