@@ -7,6 +7,45 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 > Versions prior to `0.2.0` were internal iterations before the project
 > was open-sourced; their changes are summarized under "Unreleased / 0.2.0".
 
+## [0.5.6] - 2026-12-24
+
+### Changed
+
+- **Full terminal refactor and xterm 6.0.0 alignment.**
+  - Upgraded `@xterm/xterm` to `6.0.0` so it matches the already-installed
+    6.x stable addons (`addon-webgl@0.19.0`, `addon-fit@0.11.0`,
+    `addon-search@0.16.0`, etc.) instead of mixing 5.5.0 with 6.x addons.
+  - Added a single `TerminalSizeController` that waits for a measurable host
+    before opening the PTY, rejects transient tiny/hidden dimensions (preventing
+    prompts from wrapping at 2–6 columns), deduplicates identical resizes, and
+    re-syncs dimensions after `openTerminal` resolves.
+  - Decoupled the xterm instance lifecycle from the PTY channel lifecycle:
+    disconnecting no longer disposes the terminal or wipes scrollback, encoding
+    switches reset only the stream decoder, and late IPC frames after unmount
+    are ignored.
+  - Added a serialized FIFO `TerminalInputQueue` with 16 KiB chunking and
+    generation isolation; right-click paste now uses xterm 6's built-in
+    `terminal.paste()` for bracketed-paste compatibility.
+  - Restricted the WKWebView IME guard (`xterm#5887`) to macOS so Windows
+    WebView2 and Linux keep native input handling.
+  - Added backend `terminal-closed` lifecycle events (`remote_closed`,
+    `session_closed`, `closed`), automatic registry cleanup on remote exit and
+    session close, resize deduplication, and an in-place “重新打开” recovery
+    overlay when the remote shell exits.
+- **Refreshed AI assistant sidebar inspired by Antigravity.** Compact hairline
+  header and thin context sub-bar, full-width left-aligned user prompt cards,
+  semantic icons on thinking and tool-step rows (kept collapsed by default in
+  strict chronological order), refined inline approval card, open welcome view
+  with suggestion cards, and a floating rounded composer dock. The bound
+  workspace trigger now highlights the attached workspace name.
+
+### Fixed
+
+- **No more raw session IDs in the AI assistant session selector.** The bound
+  session button and menu now resolve connection names, tab titles (for quick
+  connections), or hostnames — never bare `sessionId` prefixes or generic
+  “当前会话” labels.
+
 ## [0.5.5] - 2026-12-16
 
 - **A calmer AI assistant sidebar.** Thinking steps and tool calls now appear
