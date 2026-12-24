@@ -24,9 +24,80 @@ import {
 /** 本机密钥扫描状态。 */
 type ScanStatus = "loading" | "ready" | "unavailable";
 
-/** 拼接目录与文件名(统一用 `/`;Rust 文件系统 API 在 Windows 也接受 `/`)。 */
-function joinPath(dir: string, name: string): string {
-  return `${dir.replace(/[\\/]+$/, "")}/${name}`;
+/** 已知非私钥文件名(小写比对)。 */
+const NON_KEY_NAMES = new Set([
+  "config",
+  "known_hosts",
+  "authorized_keys",
+  "authorized_keys2",
+  "environment",
+  "rc",
+  "thumbs.db",
+  "desktop.ini",
+]);
+
+/** 已知非私钥文件名前缀(小写比对)。 */
+const NON_KEY_PREFIXES = ["known_hosts.", "authorized_keys.", "config."];
+
+/** 已知非私钥扩展名(小写比对)。 */
+const NON_KEY_SUFFIXES = [
+  ".pub",
+  ".cert",
+  ".sh",
+  ".bash",
+  ".zsh",
+  ".ps1",
+  ".bat",
+  ".cmd",
+  ".py",
+  ".js",
+  ".txt",
+  ".md",
+  ".log",
+  ".json",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".ini",
+  ".conf",
+  ".cfg",
+  ".old",
+  ".bak",
+  ".tmp",
+  ".swp",
+  ".orig",
+  ".pid",
+  ".sock",
+  ".lock",
+  ".zip",
+  ".tar",
+  ".gz",
+];
+
+/**
+ * 判断 `~/.ssh` 下的普通文件是否可能是 SSH 私钥候选(排除公钥、配置、脚本、备份等)。
+ * 使用黑名单而非白名单，以保留 `github_ed25519`、`my_server.pem`、`id_rsa_xxx` 等自定义命名。
+ *
+ * @param name 文件名(不含目录)。
+ */
+export function isPrivateKeyCandidate(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (lower.startsWith(".")) return false;
+  if (NON_KEY_NAMES.has(lower)) return false;
+  if (NON_KEY_PREFIXES.some((prefix) => lower.startsWith(prefix))) return false;
+  if (NON_KEY_SUFFIXES.some((suffix) => lower.endsWith(suffix))) return false;
+  return true;
+}
+
+/**
+ * 拼接目录与文件名，沿用目录自身的路径分隔符(Windows 保持 `\`，Unix 保持 `/`)。
+ *
+ * @param dir 目录路径。
+ * @param name 文件名或子目录名。
+ */
+export function joinKeyPath(dir: string, name: string): string {
+  const sep = dir.includes("\\") ? "\\" : "/";
+  return `${dir.replace(/[\\/]+$/, "")}${sep}${name}`;
 }
 
 /** PrivateKeyField props:value 为当前路径(空串 = 使用默认密钥)。 */
@@ -48,12 +119,15 @@ export function PrivateKeyField({ value, onChange, id }: PrivateKeyFieldProps) {
     void (async () => {
       try {
         const home = await localHomePath();
-        const sshDir = joinPath(home, ".ssh");
+        const sshDir = joinKeyPath(home, ".ssh");
         const entries = await listLocalEntries(sshDir);
         if (cancelled) return;
         const files = entries
-          .filter((entry) => entry.fileType === "file" && !entry.name.endsWith(".pub"))
-          .map((entry) => joinPath(sshDir, entry.name))
+          .filter(
+            (entry) =>
+              entry.fileType === "file" && isPrivateKeyCandidate(entry.name),
+          )
+          .map((entry) => joinKeyPath(sshDir, entry.name))
           .sort((a, b) => a.localeCompare(b));
         setKeys(files);
         setStatus("ready");
