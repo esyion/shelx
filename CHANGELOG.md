@@ -7,6 +7,38 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 > Versions prior to `0.2.0` were internal iterations before the project
 > was open-sourced; their changes are summarized under "Unreleased / 0.2.0".
 
+## [0.5.7] - 2026-12-24
+
+### Added
+
+- **Tool execution output and error display in the AI assistant.** Preserved
+  `outputExcerpt` and `error` from backend `target_state` events across both
+  live streaming and history replay. Expanding a tool step now shows the real
+  output or error in a scrollable `CodeBlock` under each target (omitting the
+  block when there is no output).
+- **Subtle `motion` micro-interactions.** Added `motion` wrapped in
+  `<MotionConfig reducedMotion="user">` with shared transition presets:
+  sliding `layoutId` pill on the workspace view switcher (`终端 / 监控 / 进程 /
+  文件`), gentle entrance for the empty state and conversation turns, and
+  cross-scale swap between the send and stop button icons.
+
+### Changed
+
+- **Minimal AI assistant empty state and refined composer dock.** Removed the
+  decorative sparkles icon, welcome cliché, lifecycle blurb, and hardcoded
+  suggestion cards in favor of a calm centered wordmark. Replaced the heavy
+  blue double focus ring and oversized radius on the composer with a tailored
+  `20px` radius, subtle hairline border, high-contrast monochrome send/stop
+  button, and unified `h-7` bottom toolbar controls. Replaced the sparkles icon
+  on the thinking row with `AlignLeft`.
+
+### Fixed
+
+- **Filtered non-private-key files from the `~/.ssh` dropdown.** Excluded
+  dotfiles, `config` / `config.*`, `known_hosts*`, `authorized_keys*`,
+  `environment`, `.pub`, `.cert`, scripts, and backup files while keeping
+  custom-named private keys, and stopped mixing path separators on Windows.
+
 ## [0.5.6] - 2026-12-24
 
 ### Changed
