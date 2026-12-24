@@ -27,6 +27,10 @@ export type ChainTargetView = {
   /** 用户起的连接名。 */
   description: string;
   status?: TraceStatus;
+  /** 输出摘要原文(无输出为空)。 */
+  outputExcerpt?: string;
+  /** 失败原因原文(成功为空)。 */
+  error?: string;
 };
 
 /** 一次工具调用的显示形态。 */
@@ -127,7 +131,14 @@ export function chainStepView(step: AgentToolPart): ChainStepView {
 
   const targets: ChainTargetView[] = entries.map(([key, target]) => {
     const line = traceLine(action, target.status);
-    return { key, title: line.title, description: target.connName, status: line.status };
+    return {
+      key,
+      title: line.title,
+      description: target.connName,
+      status: line.status,
+      ...(target.outputExcerpt ? { outputExcerpt: target.outputExcerpt } : {}),
+      ...(target.error ? { error: target.error } : {}),
+    };
   });
   const statuses = entries.map(([, target]) => target.status);
   const ok = statuses.filter((status) => status === "ok").length;

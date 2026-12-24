@@ -2,7 +2,7 @@
  * 工具调用(Tool Step):时间线上的一行,一次工具调用一行。
  *
  * 与思考过程交错排在同一条时间线上(想 → 做 → 又想 → 再做…),默认折叠;
- * 行上是动作名与入参的一行预览,点开才看到逐台状态、入参与收尾摘要 ——
+ * 行上是动作名与入参的一行预览,点开才看到入参、逐台状态、输出/错误与收尾摘要 ——
  * 不报步数、不拼"这一段走了几步"之类的摘要(AGENTS.md §4.1.1)。
  * 进行中的行用进行时 shimmer;失败、未执行把结果说在名字里,不伪装成执行过。
  * 入参与命令一律用 `CodeBlock`,禁止手写 `<pre>`。
@@ -118,12 +118,6 @@ export function ToolStep({ step, active }: { step: AgentToolPart; active: boolea
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent keepMounted className="mt-1 ml-2 border-border/70 pl-3.5">
           <div className="flex flex-col gap-2">
-            {view.targets.map((target) => (
-              <TraceLine key={target.key} status={target.status} className="text-xs">
-                <TraceTitle>{target.title}</TraceTitle>
-                <TraceDescription>{target.description}</TraceDescription>
-              </TraceLine>
-            ))}
             {view.preview && (
               <CodeBlock
                 size="sm"
@@ -134,6 +128,34 @@ export function ToolStep({ step, active }: { step: AgentToolPart; active: boolea
                 </CodeBlockContent>
               </CodeBlock>
             )}
+            {view.targets.map((target) => (
+              <div key={target.key} className="flex flex-col gap-1.5">
+                <TraceLine status={target.status} className="text-xs">
+                  <TraceTitle>{target.title}</TraceTitle>
+                  <TraceDescription>{target.description}</TraceDescription>
+                </TraceLine>
+                {target.outputExcerpt && (
+                  <CodeBlock
+                    size="sm"
+                    className="rounded-lg border-border/60 bg-dock-surface dark:bg-dock-surface"
+                  >
+                    <CodeBlockContent wrap className="max-h-60 px-3 py-2 text-[11.5px]">
+                      {target.outputExcerpt}
+                    </CodeBlockContent>
+                  </CodeBlock>
+                )}
+                {target.error && (
+                  <CodeBlock
+                    size="sm"
+                    className="rounded-lg border-destructive/30 bg-destructive/5 text-destructive"
+                  >
+                    <CodeBlockContent wrap className="max-h-48 px-3 py-2 text-[11.5px]">
+                      {target.error}
+                    </CodeBlockContent>
+                  </CodeBlock>
+                )}
+              </div>
+            ))}
             {view.summary && (
               <p className="text-xs leading-relaxed wrap-break-word text-dock-muted">
                 {view.summary}

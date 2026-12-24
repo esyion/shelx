@@ -458,10 +458,14 @@ export function applyEvent(
       );
       break;
     case "target_state": {
-      // 键用 connId(连接名可能重名)。
+      // 键用 connId(连接名可能重名)。无输出/无错误时不留空串字段。
+      const outputExcerpt = event.outputExcerpt?.trim() ? event.outputExcerpt : undefined;
+      const error = event.error?.trim() ? event.error : undefined;
       const target: ChainTarget = {
         connName: event.connName,
         status: event.status,
+        ...(outputExcerpt ? { outputExcerpt } : {}),
+        ...(error ? { error } : {}),
       };
       // 归步靠调用身份,不靠工具名:模型一轮里并行发多个同名调用时,
       // 按名字并会把它们塞进同一步(实测出现过三行永远停在"准备执行")。

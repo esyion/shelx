@@ -242,6 +242,37 @@ describe("工具调用(Tool Step)", () => {
     expect(rowStatus(settled.container)).toBeNull();
   });
 
+  it("有输出或错误时展开可见;没有时不再渲染多余结果块", () => {
+    const withOutput: AgentToolPart = {
+      ...okStep,
+      id: "c4",
+      targets: {
+        k1: {
+          connName: "web-01",
+          status: "ok",
+          outputExcerpt: "/dev/sda1 50G 10G 40G 20% /",
+        },
+        k2: {
+          connName: "web-02",
+          status: "failed",
+          error: "Permission denied",
+        },
+      },
+    };
+    const { container, unmount } = render(<ToolStep step={withOutput} active={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /执行命令失败/ }));
+    const blocks = container.querySelectorAll("[data-slot=code-block]");
+    expect(blocks).toHaveLength(3);
+    expect(screen.getByText("/dev/sda1 50G 10G 40G 20% /")).toBeTruthy();
+    expect(screen.getByText("Permission denied")).toBeTruthy();
+    unmount();
+
+    const emptyResult = render(<ToolStep step={okStep} active={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /执行命令/ }));
+    expect(emptyResult.container.querySelectorAll("[data-slot=code-block]")).toHaveLength(1);
+    expect(emptyResult.container.textContent).not.toContain("无输出");
+  });
+
   it("内部枚举原值与工具名不进界面正文", () => {
     const { container } = render(<ToolStep step={mixedStep} active={false} />);
     expect(container.textContent).not.toMatch(

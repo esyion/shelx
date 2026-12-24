@@ -445,3 +445,44 @@ describe("格式化", () => {
     expect(formatRelativeTime(0, now)).toBe("");
   });
 });
+
+describe("target_state 输出与错误保留", () => {
+  it("保留非空 outputExcerpt 和 error，忽略空白串", () => {
+    const folded = foldEvents([
+      event({ seq: 1, kind: "tool_call", callId: "c1", ...CALL }),
+      event({
+        seq: 2,
+        kind: "target_state",
+        callId: "c1",
+        ...CALL,
+        connId: "k1",
+        connName: "web-01",
+        status: "ok",
+        outputExcerpt: "total 42",
+        error: "   ",
+      }),
+      event({
+        seq: 3,
+        kind: "target_state",
+        callId: "c1",
+        ...CALL,
+        connId: "k2",
+        connName: "web-02",
+        status: "failed",
+        outputExcerpt: "",
+        error: "exit 1",
+      }),
+    ]);
+    const tool = folded.parts[0] as AgentToolPart;
+    expect(tool.targets.k1).toEqual({
+      connName: "web-01",
+      status: "ok",
+      outputExcerpt: "total 42",
+    });
+    expect(tool.targets.k2).toEqual({
+      connName: "web-02",
+      status: "failed",
+      error: "exit 1",
+    });
+  });
+});

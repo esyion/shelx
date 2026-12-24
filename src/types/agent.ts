@@ -115,12 +115,16 @@ export type AgentStreamFragment = {
   settled: boolean;
 };
 
-/** 一步里的一台主机(状态就地更新,输出摘要去「操作记录」看)。 */
+/** 一步里的一台主机(状态与截断后的输出/错误均随事件就地更新)。 */
 export type ChainTarget = {
   /** 用户起的连接名。 */
   connName: string;
   /** 该台当前状态。 */
   status: TargetStatus;
+  /** 输出摘要原文(截断后);无输出时为空。 */
+  outputExcerpt?: string;
+  /** 失败原因原文;成功时为空。 */
+  error?: string;
 };
 
 /** 时间线里的一步 = 一次工具调用(身份由后端 `callId` 给定,不靠工具名猜)。 */
