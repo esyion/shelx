@@ -13,6 +13,12 @@ export const SESSION_EVENTS = {
   hostkeyConfirm: "hostkey-confirm",
 } as const;
 
+/** 终端生命周期事件名。 */
+export const TERMINAL_EVENTS = {
+  /** PTY 通道已关闭(远端 shell 退出或所属会话清理)。 */
+  closed: "terminal-closed",
+} as const;
+
 /** 应用更新事件(由 Rust 后台自动检查发出)。 */
 export const APP_UPDATE_EVENTS = {
   /** 后台检查发现新版本,载荷为 UpdateNotice。 */

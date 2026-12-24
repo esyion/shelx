@@ -1,12 +1,13 @@
 /**
- * 终端会话状态浮层(F7,PRD §6.3):连接中/已断开常驻在终端顶部。
+ * 终端会话状态浮层(F7,PRD §6.3):连接中 / 已断开 / 远端 shell 已退出
+ * 常驻在终端顶部。
  *
- * 断开时说明"内容仍在、可继续复制",并提供一键重新连接;重连失败只提示,
- * 不清空已保留的终端内容。
+ * 断开或 shell 退出时终端实例保持挂载,历史内容保留可继续复制,并提供
+ * 明确的一键恢复入口(AGENTS.md §4.1.1:不允许死状态)。
  */
 "use client";
 
-import { RotateCwIcon, UnplugIcon } from "lucide-react";
+import { RotateCwIcon, TerminalIcon, UnplugIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { reconnectSession } from "@/app/api";
@@ -17,16 +18,22 @@ import type { SessionStatus } from "@/types";
 export interface SessionStatusOverlayProps {
   /** 会话 ID(重新连接使用)。 */
   sessionId: string;
-  /** 当前会话状态;online 时不渲染浮层。 */
+  /** 当前会话状态。 */
   status: SessionStatus | undefined;
+  /** SSH 仍在线但远端 PTY 已主动退出。 */
+  ptyExited?: boolean;
+  /** 重新打开 PTY 回调(仅 ptyExited 时使用)。 */
+  onReopenTerminal?: () => void;
 }
 
-/** 会话状态浮层:非 online 时出现在终端顶部居中位置。 */
+/** 会话状态浮层:在线且 PTY 正常时不渲染。 */
 export function SessionStatusOverlay({
   sessionId,
   status,
+  ptyExited = false,
+  onReopenTerminal,
 }: SessionStatusOverlayProps) {
-  if (status === "online") return null;
+  if (status === "online" && !ptyExited) return null;
   return (
     <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
       <div className="pointer-events-auto flex animate-in fade-in slide-in-from-top-2 items-center gap-2 rounded-full border border-border/60 bg-background/80 py-1 pl-1.5 pr-1.5 shadow-lg shadow-black/5 backdrop-blur-md">
@@ -38,6 +45,26 @@ export function SessionStatusOverlay({
             <span className="pr-1.5 text-xs text-muted-foreground">
               连接中…
             </span>
+          </>
+        ) : status === "online" && ptyExited ? (
+          <>
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted">
+              <TerminalIcon className="size-3 text-muted-foreground" />
+            </span>
+            <span className="whitespace-nowrap text-xs">
+              <span className="font-medium">终端已退出</span>
+              <span className="text-muted-foreground"> · 内容保留可复制</span>
+            </span>
+            {onReopenTerminal && (
+              <Button
+                size="xs"
+                className="ml-0.5 rounded-full"
+                onClick={onReopenTerminal}
+              >
+                <RotateCwIcon data-icon="inline-start" />
+                重新打开
+              </Button>
+            )}
           </>
         ) : (
           <>

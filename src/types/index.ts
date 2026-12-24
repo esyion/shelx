@@ -44,7 +44,12 @@ export type {
   SessionStatus,
   SessionStatusEvent,
 } from "./sessions";
-export type { TerminalDataHandler, TerminalHandle } from "./terminals";
+export type {
+  TerminalClosedEvent,
+  TerminalClosedReason,
+  TerminalDataHandler,
+  TerminalHandle,
+} from "./terminals";
 export type {
   ConversationHitDto,
   SearchConversationsRequestDto,

@@ -5,6 +5,8 @@
 export type {
   OpenTerminalRequestDto,
   ResizeTerminalRequestDto,
+  TerminalClosedEvent,
+  TerminalClosedReason,
   WriteTerminalRequestDto,
 } from "./gen/terminal";
 

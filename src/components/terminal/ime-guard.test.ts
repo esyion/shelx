@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   attachImeGuard,
   resolveImeInputAction,
+  shouldAttachImeGuard,
   type ImeInputEventLike,
 } from "./ime-guard";
 import type { Terminal } from "@xterm/xterm";
@@ -279,5 +280,23 @@ describe("attachImeGuard", () => {
     } as unknown as Terminal);
     expect(guard).toBeNull();
     warn.mockRestore();
+  });
+});
+
+describe("shouldAttachImeGuard", () => {
+  it("仅在 macOS WKWebView 启用,Windows 与 Linux 关闭", () => {
+    expect(
+      shouldAttachImeGuard(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15",
+      ),
+    ).toBe(true);
+    expect(
+      shouldAttachImeGuard(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/130.0.0.0",
+      ),
+    ).toBe(false);
+    expect(
+      shouldAttachImeGuard("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15"),
+    ).toBe(false);
   });
 });

@@ -10,6 +10,7 @@ export {
   APP_UPDATE_EVENTS,
   DEEP_LINK_EVENTS,
   SESSION_EVENTS,
+  TERMINAL_EVENTS,
 } from "./tauri";
 export * as agentApi from "./agent";
 export * as connectionsApi from "./connections";

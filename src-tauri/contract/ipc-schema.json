@@ -5472,6 +5472,49 @@
           ],
           "type": "object"
         },
+        "TerminalClosedEvent": {
+          "description": "终端通道关闭事件载荷(`terminal-closed`)。",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/TerminalClosedReason",
+              "description": "关闭原因。"
+            },
+            "sessionId": {
+              "description": "所属会话 ID。",
+              "type": "string"
+            },
+            "terminalId": {
+              "description": "终端 ID。",
+              "type": "string"
+            }
+          },
+          "required": [
+            "terminalId",
+            "sessionId",
+            "reason"
+          ],
+          "type": "object"
+        },
+        "TerminalClosedReason": {
+          "description": "终端关闭原因(`terminal-closed` 事件载荷)。",
+          "oneOf": [
+            {
+              "const": "remote_closed",
+              "description": "远端 shell 主动退出或对端关闭了 PTY 通道。",
+              "type": "string"
+            },
+            {
+              "const": "session_closed",
+              "description": "所属 SSH 会话已断开或被关闭。",
+              "type": "string"
+            },
+            {
+              "const": "closed",
+              "description": "前端主动关闭终端。",
+              "type": "string"
+            }
+          ]
+        },
         "TerminalHandleDto": {
           "description": "开终端响应体。",
           "properties": {
@@ -5518,6 +5561,12 @@
         "ResizeTerminalRequestDto": {
           "$ref": "#/$defs/ResizeTerminalRequestDto"
         },
+        "TerminalClosedEvent": {
+          "$ref": "#/$defs/TerminalClosedEvent"
+        },
+        "TerminalClosedReason": {
+          "$ref": "#/$defs/TerminalClosedReason"
+        },
         "TerminalHandleDto": {
           "$ref": "#/$defs/TerminalHandleDto"
         },
@@ -5529,7 +5578,9 @@
         "TerminalHandleDto",
         "OpenTerminalRequestDto",
         "WriteTerminalRequestDto",
-        "ResizeTerminalRequestDto"
+        "ResizeTerminalRequestDto",
+        "TerminalClosedReason",
+        "TerminalClosedEvent"
       ],
       "type": "object"
     },

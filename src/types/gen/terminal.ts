@@ -2,6 +2,11 @@
    来源是 Rust 边界类型(serde 属性决定字段名与枚举字面量);改完 Rust 重新生成。 */
 
 /**
+ * 终端关闭原因(`terminal-closed` 事件载荷)。
+ */
+export type TerminalClosedReason = "remote_closed" | "session_closed" | "closed";
+
+/**
  * 开终端请求体。
  */
 export interface OpenTerminalRequestDto {
@@ -30,6 +35,20 @@ export interface ResizeTerminalRequestDto {
    * 新行数。
    */
   rows: number;
+  /**
+   * 终端 ID。
+   */
+  terminalId: string;
+}
+/**
+ * 终端通道关闭事件载荷(`terminal-closed`)。
+ */
+export interface TerminalClosedEvent {
+  reason: TerminalClosedReason;
+  /**
+   * 所属会话 ID。
+   */
+  sessionId: string;
   /**
    * 终端 ID。
    */

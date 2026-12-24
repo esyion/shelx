@@ -7,6 +7,7 @@ use tauri::Emitter;
 
 use crate::application::ports::{
     AuthPromptRequest, HostKeyConfirmRequest, SessionEventSink, SessionStatusEvent,
+    TerminalClosedEvent, TerminalEventSink,
 };
 use crate::application::update::{UpdateEventSink, UpdateNotice};
 
@@ -16,6 +17,8 @@ pub const EVENT_AUTH_PROMPT: &str = "auth-prompt";
 pub const EVENT_HOSTKEY_CONFIRM: &str = "hostkey-confirm";
 /// 状态变化事件名。
 pub const EVENT_STATUS_CHANGED: &str = "session-status-changed";
+/// 终端通道关闭事件名(远端退出或会话清理)。
+pub const EVENT_TERMINAL_CLOSED: &str = "terminal-closed";
 /// 更新可用事件名(后台自动检查发现新版本时发射)。
 pub const EVENT_UPDATE_AVAILABLE: &str = "app-update-available";
 
@@ -47,6 +50,26 @@ impl SessionEventSink for TauriSessionEvents {
     fn status_changed(&self, event: &SessionStatusEvent) {
         if let Err(err) = self.app.emit(EVENT_STATUS_CHANGED, event) {
             tracing::warn!("状态变化事件发射失败: {err}");
+        }
+    }
+}
+
+/// 以 AppHandle 发射终端生命周期事件的 sink。
+pub struct TauriTerminalEvents {
+    app: tauri::AppHandle,
+}
+
+impl TauriTerminalEvents {
+    /// 包装应用句柄。
+    pub fn new(app: tauri::AppHandle) -> Self {
+        Self { app }
+    }
+}
+
+impl TerminalEventSink for TauriTerminalEvents {
+    fn closed(&self, event: &TerminalClosedEvent) {
+        if let Err(err) = self.app.emit(EVENT_TERMINAL_CLOSED, event) {
+            tracing::warn!("终端关闭事件发射失败: {err}");
         }
     }
 }

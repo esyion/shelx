@@ -102,6 +102,18 @@ export interface ImeGuard {
 }
 
 /**
+ * 判断当前运行环境是否需要挂载 WKWebView 专用 IME 守卫。
+ * 上游 xtermjs/xterm.js#5887 仅影响 macOS WKWebView;在 Windows WebView2
+ * 与 Linux WebKitGTK 上保持 xterm 原生输入路径,避免多余事件拦截引发副作用。
+ */
+export function shouldAttachImeGuard(userAgent?: string): boolean {
+  const ua =
+    userAgent ??
+    (typeof navigator !== "undefined" ? navigator.userAgent : "");
+  return /Mac OS X|Macintosh/i.test(ua);
+}
+
+/**
  * 为已 open 的终端挂载 IME 守卫。必须在 `terminal.open()` 之后调用
  * (textarea/element 才存在);结构缺失时返回 null 并告警,不阻塞终端。
  */

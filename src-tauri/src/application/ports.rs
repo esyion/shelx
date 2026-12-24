@@ -310,11 +310,43 @@ pub struct SessionStatusEvent {
     pub reason: Option<String>,
 }
 
+/// 终端关闭原因(`terminal-closed` 事件载荷)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalClosedReason {
+    /// 远端 shell 主动退出或对端关闭了 PTY 通道。
+    RemoteClosed,
+    /// 所属 SSH 会话已断开或被关闭。
+    SessionClosed,
+    /// 前端主动关闭终端。
+    Closed,
+}
+
+/// 终端通道关闭事件载荷(`terminal-closed`)。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalClosedEvent {
+    /// 终端 ID。
+    pub terminal_id: String,
+    /// 所属会话 ID。
+    pub session_id: String,
+    /// 关闭原因。
+    pub reason: TerminalClosedReason,
+}
+
+/// 终端生命周期事件出口:由 Tauri 适配层实现为前端事件。
+pub trait TerminalEventSink: Send + Sync {
+    /// 通知终端通道已关闭(远端退出或会话清理)。
+    fn closed(&self, event: &TerminalClosedEvent);
+}
+
 /// 终端数据出口:输出泵把 pty 字节流批量推到这里,
 /// 基础设施实现为 ipc Channel 的原始字节发送(设计文档 §5.3.2)。
 pub trait TerminalDataSink: Send + Sync {
     /// 推送一批终端输出字节(≤64KiB 或 ≤16ms 聚合)。
     fn on_data(&self, terminal_id: &str, bytes: Vec<u8>);
+    /// 输出泵结束(远端 EOF/Close 或通道中断)时通知;默认无操作。
+    fn on_closed(&self, _terminal_id: &str) {}
 }
 
 /// pty 终端通道端口(一个 xterm 实例对应一个)。

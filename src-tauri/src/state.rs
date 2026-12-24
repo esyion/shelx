@@ -18,7 +18,7 @@ use crate::application::sftp::SftpService;
 use crate::application::terminals::TerminalService;
 use crate::application::transfers::TransferService;
 use crate::application::update::{UpdateAutoCheckService, UpdateChecker, UpdateEventSink};
-use crate::infrastructure::events::{TauriSessionEvents, TauriUpdateEvents};
+use crate::infrastructure::events::{TauriSessionEvents, TauriTerminalEvents, TauriUpdateEvents};
 use crate::infrastructure::local_fs::StdDataInventory;
 use crate::infrastructure::secrets;
 use crate::infrastructure::sqlite::connection_repo::SqliteConnectionStore;
@@ -93,7 +93,9 @@ impl AppState {
         let transport: Arc<dyn SshTransport> =
             Arc::new(RusshTransport::new(keepalive, broker.clone(), host_keys));
         let sessions = Arc::new(SessionService::new(transport, connections.clone(), events));
-        let terminals = Arc::new(TerminalService::new(sessions.clone()));
+        let terminal_events: Arc<dyn crate::application::ports::TerminalEventSink> =
+            Arc::new(TauriTerminalEvents::new(app.clone()));
+        let terminals = Arc::new(TerminalService::new(sessions.clone(), terminal_events));
         let sftp = Arc::new(SftpService::new(sessions.clone()));
         let transfers = Arc::new(TransferService::new(
             sftp.clone(),

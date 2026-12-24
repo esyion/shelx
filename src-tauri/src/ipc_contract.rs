@@ -124,6 +124,8 @@ fn document_uncanonical() -> Value {
                 ("OpenTerminalRequestDto", refer::<crate::dto::terminal::OpenTerminalRequestDto>),
                 ("WriteTerminalRequestDto", refer::<crate::dto::terminal::WriteTerminalRequestDto>),
                 ("ResizeTerminalRequestDto", refer::<crate::dto::terminal::ResizeTerminalRequestDto>),
+                ("TerminalClosedReason", refer::<crate::application::ports::TerminalClosedReason>),
+                ("TerminalClosedEvent", refer::<crate::application::ports::TerminalClosedEvent>),
             ]),
             "transfer": build_module(&[
                 ("ConflictPolicyDto", refer::<crate::dto::transfer::ConflictPolicyDto>),

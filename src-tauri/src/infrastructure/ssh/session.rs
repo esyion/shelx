@@ -143,6 +143,7 @@ impl SshConnection for RusshSession {
             .await
             .map_err(|e| TransportError::Network(e.to_string()))?;
 
+        tracing::info!(%terminal_id, cols, rows, term = TERMINAL_TERM, "PTY channel 已就绪");
         let (read, write) = channel.split();
         spawn_output_pump(read, terminal_id.to_owned(), sink);
         Ok(Box::new(RusshPtyChannel { write }))
@@ -213,9 +214,10 @@ fn spawn_output_pump(
                                 deadline = None;
                             }
                         }
+                        // 远端关闭通道即结束输出泵并通知上层。
+                        Some(russh::ChannelMsg::Close) | None => break,
                         // 其余消息(请求回执等)忽略。
                         Some(_) => {}
-                        None => break,
                     }
                 }
                 _ = &mut sleep, if deadline.is_some() => {
@@ -227,6 +229,7 @@ fn spawn_output_pump(
         if !buffer.is_empty() {
             sink.on_data(&terminal_id, buffer);
         }
+        sink.on_closed(&terminal_id);
         tracing::debug!(%terminal_id, "终端输出泵结束");
     });
 }
