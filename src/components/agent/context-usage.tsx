@@ -49,7 +49,7 @@ export function ContextUsage({
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 min-w-0 max-w-24 shrink rounded-full px-2 text-xs text-dock-faint hover:bg-foreground/5 hover:text-foreground"
+            className="h-7 min-w-0 max-w-24 shrink rounded-full px-2 text-[12px] font-medium tabular-nums text-dock-faint transition-colors hover:bg-foreground/5 hover:text-foreground"
           />
         }
       >

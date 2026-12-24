@@ -4,7 +4,9 @@
  */
 "use client";
 
+import { motion } from "motion/react";
 import { Monitor, FolderCode, TerminalSquare, List } from "lucide-react";
+import { SPRING_INDICATOR } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
 import { TerminalView } from "@/components/terminal/terminal-view";
 import { FileManager } from "@/components/files/file-manager";
@@ -41,24 +43,36 @@ export function Workspace() {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-1 border-b px-2 py-1">
         <div role="tablist" aria-label="工作区视图" className="flex items-center gap-1">
-          {VIEWS.map(({ key, label, icon: Icon }) => (
-            <Button
-              key={key}
-              variant="ghost"
-              size="xs"
-              role="tab"
-              aria-selected={activeTab.view === key}
-              className={cn(
-                activeTab.view === key
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-accent/60",
-              )}
-              onClick={() => setView(activeTab.id, key)}
-            >
-              <Icon className="size-3.5" />
-              {label}
-            </Button>
-          ))}
+          {VIEWS.map(({ key, label, icon: Icon }) => {
+            const active = activeTab.view === key;
+            return (
+              <Button
+                key={key}
+                variant="ghost"
+                size="xs"
+                role="tab"
+                aria-selected={active}
+                className={cn(
+                  "relative hover:bg-accent/50",
+                  active
+                    ? "text-accent-foreground hover:bg-transparent"
+                    : "text-muted-foreground",
+                )}
+                onClick={() => setView(activeTab.id, key)}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="workspace-view-pill"
+                    transition={SPRING_INDICATOR}
+                    className="absolute inset-0 rounded-[calc(var(--radius)-4px)] bg-accent"
+                    aria-hidden
+                  />
+                )}
+                <Icon className="relative z-10 size-3.5" />
+                <span className="relative z-10">{label}</span>
+              </Button>
+            );
+          })}
         </div>
         <span className="ml-auto truncate text-[10px] text-muted-foreground/60">
           {activeTab.title}

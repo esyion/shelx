@@ -621,3 +621,30 @@ describe("停靠右栏持久化", () => {
     }
   });
 });
+
+describe("对话空态", () => {
+  it("保持简约留白:无推荐卡片、无旧提示语", async () => {
+    const emptySnapshot = {
+      ...snapshot,
+      thread: { ...snapshot.thread, lifecycle: "draft" },
+      runs: [],
+      messages: [],
+      pending: [],
+      running: [],
+    } as unknown as ThreadSnapshotDto;
+    api.resolveAgentTargets.mockResolvedValue([
+      { connId: "k1", connName: "leap-work测试服", online: true, host: "10.0.0.1" },
+    ]);
+    api.getAgentThread.mockResolvedValue(emptySnapshot);
+    useAgentStore.setState({ snapshots: { t1: emptySnapshot }, streams: {} });
+    render(<AgentThread threadId="t1" />);
+
+    expect(await screen.findByText("shelx")).toBeTruthy();
+    expect(screen.getByText("可直接描述要检查的主机、日志或命令")).toBeTruthy();
+    expect(screen.queryByText(/问点什么/)).toBeNull();
+    expect(screen.queryByText(/自动命名/)).toBeNull();
+    expect(screen.queryByText(/leap-work测试服/)).toBeNull();
+    expect(screen.queryByText(/nginx/)).toBeNull();
+    expect(screen.queryByText(/磁盘使用率/)).toBeNull();
+  });
+});

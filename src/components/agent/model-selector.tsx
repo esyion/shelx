@@ -68,7 +68,7 @@ export function ModelSelector({
             size="sm"
             disabled={disabled}
             variant="ghost"
-            className="min-w-0 max-w-44 shrink-0 rounded-full px-2 text-dock-muted hover:text-foreground"
+            className="h-7 min-w-0 max-w-44 shrink-0 gap-1 rounded-full px-2.5 text-[12px] font-medium text-dock-muted transition-colors hover:bg-foreground/5 hover:text-foreground"
             title={
               current
                 ? `${current.label} · ${model}`
@@ -89,7 +89,7 @@ export function ModelSelector({
             选择模型
           </span>
         )}
-        <ChevronDown data-icon="inline-end" />
+        <ChevronDown data-icon="inline-end" className="size-3 text-dock-faint" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-56">
         <DropdownMenuGroup>

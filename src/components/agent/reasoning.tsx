@@ -9,7 +9,7 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles } from "lucide-react";
+import { AlignLeft } from "lucide-react";
 import {
   Trace,
   TraceCollapsible,
@@ -33,7 +33,7 @@ export function Reasoning({ text, thinking }: { text: string; thinking: boolean 
         <TraceCollapsibleTrigger className="-mx-1.5 rounded-lg px-1.5 py-1 hover:bg-dock-surface/70">
           <TraceLine status={thinking ? "running" : undefined} className="gap-1.5 text-[12.5px] text-dock-muted">
             <TraceIcon className="text-dock-faint [&_svg:not([class*='size-'])]:size-3.5">
-              <Sparkles />
+              <AlignLeft />
             </TraceIcon>
             <TraceTitle>思考过程</TraceTitle>
           </TraceLine>

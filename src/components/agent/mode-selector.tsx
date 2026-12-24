@@ -97,7 +97,7 @@ export function ModeSelector({
               size="sm"
               disabled={disabled}
               className={cn(
-                "rounded-full px-2 text-dock-muted hover:text-foreground",
+                "h-7 gap-1 rounded-full px-2.5 text-[12px] font-medium text-dock-muted transition-colors hover:bg-foreground/5 hover:text-foreground",
                 approvalMode === "auto" && TONE_SOFT_CLASS.warning,
               )}
             />
@@ -106,7 +106,7 @@ export function ModeSelector({
           title={display.label}
         >
           <span className="whitespace-nowrap">{display.label}</span>
-          <ChevronDown data-icon="inline-end" />
+          <ChevronDown data-icon="inline-end" className="size-3 text-dock-faint" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-36 rounded-2xl p-1.5">
           <DropdownMenuGroup>

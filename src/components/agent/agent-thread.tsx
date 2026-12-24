@@ -3,7 +3,7 @@
  *
  * 覆盖 loading / 成功 / 空 / 失败 / 重试五态(AGENTS.md §6);待批准常驻可见,
  * 失败保留输入内容,不吞后端原文。滚动交给 shadcn `MessageScroller`(自动贴底 + 回到底部),
- * 空态示例做成可点的建议按钮。
+ * 空态保持克制留白，不堆砌装饰图标与推荐卡片。
  *
  * **一轮只有一条时间线**:轮次来自 `snapshot.runs`(提问 + 该轮已发布的事件日志),
  * 界面把日志交给与流式途中同一个归并器(`foldEvents` / `applyEvent`)还原成
@@ -15,20 +15,20 @@
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
-import { ArrowDown, ArrowUpRight, Sparkles } from "lucide-react";
+import { motion } from "motion/react";
+import { ArrowDown } from "lucide-react";
 import type { RunDto, TargetDto } from "@/types";
 import { foldEvents } from "@/lib/agent-events";
 import { chainSegments, type AgentSegment } from "@/lib/agent-chain";
+import { TRANSITION_ENTER } from "@/lib/motion";
 import { resolveAgentTargets } from "@/app/api";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Marker, MarkerContent } from "@/components/ui/marker";
@@ -52,28 +52,6 @@ import { Reasoning } from "./reasoning";
 import { ThreadComposer } from "./thread-composer";
 import { ThreadHeader } from "./thread-header";
 import { ToolStep } from "./tool-step";
-
-/**
- * 空态的可点建议(Suggestion pattern:点一下就把这句话发出去)。
- * 带主机名的建议用真实连接名,点了就能跑通;一台机器都没有时退化为
- * 不点名的问题,由 Agent 如实回答当前能看到什么。
- *
- * @param exemplarName 示例主机显示名(优先取在线的一台),没有可用机器时为 null。
- */
-function buildSuggestions(exemplarName: string | null): string[] {
-  if (!exemplarName) {
-    return [
-      "你现在能看到哪些服务器",
-      "把所有机器磁盘使用率超过 80% 的列出来",
-      "每台机器现在负载怎么样",
-    ];
-  }
-  return [
-    `${exemplarName} 现在为什么这么慢`,
-    "把所有机器磁盘使用率超过 80% 的列出来",
-    `看看 ${exemplarName} 的 nginx 配置里 upstream 长什么样`,
-  ];
-}
 
 /** 一屏里的一轮:用户的提问 + 这一轮的时间线。 */
 type TurnView = {
@@ -170,11 +148,6 @@ export function AgentThread({ threadId }: { threadId: string }) {
   const hasAnswer = turns.some((turn) =>
     turn.segments.some((segment) => segment.kind === "text"),
   );
-  /** 空态建议的示例主机:优先挑一台在线的,点了就能跑通。 */
-  const exemplarName =
-    (scope.targets.find((target) => target.online) ?? scope.targets[0])
-      ?.connName ?? null;
-  const suggestions = buildSuggestions(exemplarName);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -204,38 +177,23 @@ export function AgentThread({ threadId }: { threadId: string }) {
                   </MessageScrollerItem>
                 )}
                 {snapshot && turns.length === 0 && !hasAnswer && (
-                  <MessageScrollerItem>
-                    <Empty className="py-10">
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon" className="rounded-xl bg-dock-surface">
-                          <Sparkles />
-                        </EmptyMedia>
-                        <EmptyTitle>问点什么?</EmptyTitle>
-                        <EmptyDescription>
-                          {snapshot.thread.lifecycle === "draft"
-                            ? "发第一条消息后,这个对话会自动命名并出现在对话列表里。"
-                            : undefined}
-                        </EmptyDescription>
-                      </EmptyHeader>
-                      <EmptyContent className="w-full max-w-full items-stretch gap-2 pt-2">
-                        {suggestions.map((text) => (
-                          <Button
-                            key={text}
-                            variant="outline"
-                            size="sm"
-                            className="group h-auto justify-between gap-2 rounded-xl border-border/60 bg-dock-surface/40 px-3 py-2.5 text-left text-[13px] font-normal whitespace-normal text-foreground/90 hover:border-border hover:bg-dock-surface"
-                            disabled={busy}
-                            onClick={() => void send(text)}
-                          >
-                            <span className="min-w-0 flex-1">{text}</span>
-                            <ArrowUpRight
-                              data-icon="inline-end"
-                              className="shrink-0 text-dock-faint transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
-                            />
-                          </Button>
-                        ))}
-                      </EmptyContent>
-                    </Empty>
+                  <MessageScrollerItem className="flex flex-1 items-center justify-center">
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={TRANSITION_ENTER}
+                    >
+                      <Empty className="gap-1.5 border-0 p-6">
+                        <EmptyHeader className="gap-1.5">
+                          <EmptyTitle className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
+                            shelx
+                          </EmptyTitle>
+                          <EmptyDescription className="text-[13px] tracking-[-0.005em] text-muted-foreground">
+                            可直接描述要检查的主机、日志或命令
+                          </EmptyDescription>
+                        </EmptyHeader>
+                      </Empty>
+                    </motion.div>
                   </MessageScrollerItem>
                 )}
                 {turns.map((turn) => {
@@ -248,6 +206,11 @@ export function AgentThread({ threadId }: { threadId: string }) {
                         messageId={`${turn.run.runId}:user`}
                         scrollAnchor
                       >
+                        <motion.div
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={TRANSITION_ENTER}
+                        >
                         <Message align="start">
                           <MessageContent className="w-full">
                             {/* Antigravity 风格:全宽浅灰圆角提问块,保持阅读流左对齐。 */}
@@ -264,6 +227,7 @@ export function AgentThread({ threadId }: { threadId: string }) {
                             </Bubble>
                           </MessageContent>
                         </Message>
+                        </motion.div>
                       </MessageScrollerItem>
                       {turn.segments.length > 0 && (
                         // 一轮的回答是一个 `Message`:思考、每次工具调用、回答按发生顺序
@@ -271,6 +235,11 @@ export function AgentThread({ threadId }: { threadId: string }) {
                         <MessageScrollerItem
                           messageId={`${turn.run.runId}:agent`}
                         >
+                          <motion.div
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={TRANSITION_ENTER}
+                          >
                           <Message align="start">
                             <MessageContent className="w-full gap-1.5">
                               {turn.segments.map((segment, index) => {
@@ -307,6 +276,7 @@ export function AgentThread({ threadId }: { threadId: string }) {
                               })}
                             </MessageContent>
                           </Message>
+                          </motion.div>
                         </MessageScrollerItem>
                       )}
                       {turn.run.state === "failed" && turn.run.error && (
@@ -383,7 +353,7 @@ export function AgentThread({ threadId }: { threadId: string }) {
         </MessageScrollerProvider>
       </div>
 
-      <div className="flex shrink-0 flex-col gap-2 px-3 pb-3 pt-1.5">
+      <div className="flex shrink-0 flex-col gap-2 px-3.5 pb-3.5 pt-2">
         {error && (
           <Alert variant="destructive" className="rounded-xl">
             <AlertDescription>{error}</AlertDescription>

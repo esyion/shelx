@@ -18,6 +18,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { MotionConfig } from "motion/react";
 import { ThemeProvider } from "next-themes";
 import "./globals.css";
 import { usePathname, useRouter } from "next/navigation";
@@ -245,6 +246,7 @@ export default function RootLayout({
           enableSystem
           storageKey="theme"
         >
+          <MotionConfig reducedMotion="user">
           {/* 主题三端同步:后端设置 ↔ next-themes ↔ 原生窗口标题栏;
               必须挂在 Provider 内(Provider 外 setTheme 是 no-op)。 */}
           <ThemeSync />
@@ -269,6 +271,7 @@ export default function RootLayout({
           <TransferConflictDialog />
           <AppDialogs />
           <ToastHost />
+          </MotionConfig>
         </ThemeProvider>
       </body>
     </html>

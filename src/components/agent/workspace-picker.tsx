@@ -111,8 +111,10 @@ export function WorkspacePicker({
             size="sm"
             disabled={disabled}
             className={cn(
-              "rounded-full px-2 text-dock-muted hover:text-foreground",
-              current && "bg-dock-surface-strong text-foreground",
+              "h-7 gap-1.5 rounded-full text-[12px] font-medium text-dock-muted transition-colors hover:bg-foreground/5 hover:text-foreground",
+              current
+                ? "bg-foreground/5 px-2.5 text-foreground/85 hover:bg-foreground/10"
+                : "w-7 px-0",
             )}
             title={current ? `本机工作区:${current.name}` : "选择本机工作区"}
           />
@@ -121,11 +123,11 @@ export function WorkspacePicker({
       >
         {current ? (
           <>
-            <Folder data-icon="inline-start" />
-            <span className="max-w-20 truncate text-xs">{current.name}</span>
+            <Folder data-icon="inline-start" className="size-3.5 text-dock-faint" />
+            <span className="max-w-20 truncate text-[12px]">{current.name}</span>
           </>
         ) : (
-          <Plus data-icon="inline-start" />
+          <Plus data-icon="inline-start" className="size-3.5" />
         )}
       </PopoverTrigger>
       <PopoverContent side="top" align="start" className="w-72">

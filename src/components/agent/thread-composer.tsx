@@ -17,8 +17,10 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { ArrowUp, Square } from "lucide-react";
 import type { AgentUsage, ApprovalMode } from "@/types";
+import { TRANSITION_SWAP } from "@/lib/motion";
 import {
   InputGroup,
   InputGroupAddon,
@@ -102,14 +104,14 @@ export function ThreadComposer({
         void submit();
       }}
     >
-      {/* Antigravity 风格悬浮圆角输入坞:柔和描边与聚焦光环,`@container` 兜底窄宽底行。 */}
-      <InputGroup className="@container rounded-2xl border border-border/80 bg-dock-surface shadow-xs transition-shadow focus-within:border-ring/60 focus-within:ring-2 focus-within:ring-ring/20 dark:bg-dock-surface">
+      {/* Apple 风克制悬浮输入坞:适中圆角、细描边与柔和阴影,覆盖默认亮蓝聚焦环,`@container` 兜底窄宽底行。 */}
+      <InputGroup className="@container rounded-[20px] border border-foreground/10 bg-background/95 shadow-[0_1px_2px_color-mix(in_oklch,var(--foreground)_4%,transparent),0_6px_20px_-6px_color-mix(in_oklch,var(--foreground)_8%,transparent)] transition-[border-color,box-shadow,background-color] duration-200 hover:border-foreground/15 focus-within:border-foreground/20 focus-within:shadow-[0_1px_3px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_10px_28px_-8px_color-mix(in_oklch,var(--foreground)_12%,transparent)] has-[[data-slot=input-group-control]:focus-visible]:border-foreground/20 has-[[data-slot=input-group-control]:focus-visible]:ring-0 dark:border-foreground/10 dark:bg-dock-surface/90 dark:hover:border-foreground/15 dark:focus-within:border-foreground/25 dark:has-[[data-slot=input-group-control]:focus-visible]:border-foreground/25">
         <InputGroupTextarea
           aria-label="向 Agent 提问"
           rows={2}
           placeholder="输入消息…"
           title="Enter 发送,Shift+Enter 换行"
-          className="px-3.5 pt-3 pb-1.5 text-[13.5px] leading-relaxed"
+          className="min-h-[54px] px-4 pt-3.5 pb-1.5 text-[13.5px] leading-[1.55] tracking-[-0.006em] placeholder:text-dock-faint"
           value={prompt}
           disabled={busy}
           onChange={(event) => setPrompt(event.target.value)}
@@ -120,7 +122,7 @@ export function ThreadComposer({
             }
           }}
         />
-        <InputGroupAddon align="block-end" className="gap-1 px-2 pb-2 pt-0.5">
+        <InputGroupAddon align="block-end" className="gap-1 px-2.5 pb-2.5 pt-1">
           <ModeSelector threadId={threadId} approvalMode={approvalMode} disabled={busy} />
           <WorkspacePicker threadId={threadId} workspaceId={workspaceId} disabled={busy} />
           <div className="ml-auto flex min-w-0 shrink items-center gap-1">
@@ -138,20 +140,31 @@ export function ThreadComposer({
             {busy && runningId ? (
               <InputGroupButton
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="icon-sm"
-                className="rounded-full"
+                className="ml-0.5 size-7 rounded-full border border-foreground/15 bg-foreground/5 text-foreground transition-[background-color,transform] duration-150 hover:bg-foreground/10 active:scale-95"
                 aria-label="取消"
                 onClick={() => void cancel(runningId)}
               >
-                <Square />
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key="stop"
+                    className="flex items-center justify-center"
+                    initial={{ opacity: 0, scale: 0.7 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.7 }}
+                    transition={TRANSITION_SWAP}
+                  >
+                    <Square className="size-2.5 fill-current" />
+                  </motion.span>
+                </AnimatePresence>
               </InputGroupButton>
             ) : (
               <InputGroupButton
                 type="submit"
-                variant="default"
+                variant="ghost"
                 size="icon-sm"
-                className="rounded-full"
+                className="ml-0.5 size-7 rounded-full bg-foreground text-background transition-[background-color,color,transform] duration-150 hover:bg-foreground/85 hover:text-background active:scale-95 disabled:bg-foreground/10 disabled:text-foreground/30 disabled:opacity-100"
                 aria-label="发送"
                 disabled={!canSend}
                 title={
@@ -160,7 +173,18 @@ export function ThreadComposer({
                     : "这个对话原来用的模型已不可用,先在右下角重新选择模型"
                 }
               >
-                <ArrowUp />
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key="send"
+                    className="flex items-center justify-center"
+                    initial={{ opacity: 0, scale: 0.7 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.7 }}
+                    transition={TRANSITION_SWAP}
+                  >
+                    <ArrowUp className="size-3.5 stroke-[2.25]" />
+                  </motion.span>
+                </AnimatePresence>
               </InputGroupButton>
             )}
           </div>
