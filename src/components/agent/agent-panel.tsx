@@ -135,7 +135,7 @@ export function AgentPanel() {
       aria-label="AI 助手"
       className="relative flex h-full min-w-0 flex-col bg-background text-sm text-foreground"
     >
-      <header className="flex shrink-0 items-center gap-0.5 py-2 pl-4 pr-2.5">
+      <header className="flex h-11 shrink-0 items-center gap-0.5 border-b border-border/60 px-2.5">
         <ThreadSelector
           threads={threads}
           activeThreadId={activeThreadId}
@@ -145,7 +145,7 @@ export function AgentPanel() {
         <Button
           variant="ghost"
           size="icon-sm"
-          className="shrink-0 rounded-full text-dock-muted hover:text-foreground"
+          className="shrink-0 rounded-lg text-dock-muted hover:bg-dock-surface hover:text-foreground"
           aria-label="搜索对话"
           title="按意思搜索历史对话(本机离线)"
           onClick={() => setSearchOpen(true)}
@@ -156,7 +156,7 @@ export function AgentPanel() {
           variant="ghost"
           size="icon-sm"
           className={cn(
-            "shrink-0 rounded-full text-dock-muted hover:text-foreground",
+            "shrink-0 rounded-lg text-dock-muted hover:bg-dock-surface hover:text-foreground",
             tab === "audit" && "bg-dock-surface text-foreground",
           )}
           aria-label="操作记录"
@@ -169,7 +169,7 @@ export function AgentPanel() {
         <Button
           variant="ghost"
           size="icon-sm"
-          className="shrink-0 rounded-full text-dock-muted hover:text-foreground"
+          className="shrink-0 rounded-lg text-dock-muted hover:bg-dock-surface hover:text-foreground"
           aria-label="新对话"
           title={creating ? "正在创建…" : "新对话"}
           disabled={creating || loading}
@@ -180,7 +180,7 @@ export function AgentPanel() {
         <Button
           variant="ghost"
           size="icon-sm"
-          className="shrink-0 rounded-full text-dock-muted hover:text-foreground"
+          className="shrink-0 rounded-lg text-dock-muted hover:bg-dock-surface hover:text-foreground"
           onClick={() => setAgentOpen(false)}
         >
           <X />
@@ -197,78 +197,84 @@ export function AgentPanel() {
         onOpenChange={setSearchOpen}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 pb-3 pt-1">
-        {error && !(tab === "chat" && activeThreadId) && (
-          <Alert variant="destructive">
-            <AlertDescription>
-              <ServiceErrorText text={error} />
-            </AlertDescription>
-            <AlertAction>
-              <Button size="sm" variant="outline" onClick={dismissError}>
-                知道了
-              </Button>
-            </AlertAction>
-          </Alert>
-        )}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {((error && !(tab === "chat" && activeThreadId)) ||
+          elsewhere.length > 0 ||
+          needProfile) && (
+          <div className="flex shrink-0 flex-col gap-2 px-3 pt-2.5">
+            {error && !(tab === "chat" && activeThreadId) && (
+              <Alert variant="destructive">
+                <AlertDescription>
+                  <ServiceErrorText text={error} />
+                </AlertDescription>
+                <AlertAction>
+                  <Button size="sm" variant="outline" onClick={dismissError}>
+                    知道了
+                  </Button>
+                </AlertAction>
+              </Alert>
+            )}
 
-        {elsewhere.length > 0 && (
-          <Card className={WARNING_CARD_CLASS}>
-            <CardContent className="flex flex-col gap-2 py-2 text-sm">
-              <p className="font-medium">
-                {`还有 ${elsewhere.length} 个操作在别的对话里等你批准`}
-              </p>
-              <ItemGroup className="gap-2">
-                {elsewhere.slice(0, 3).map((item) => (
-                  <Item key={item.requestId} size="xs" variant="outline">
-                    <ItemContent>
-                      <ItemTitle>{`${toolActionLabel(item.toolName)} · ${item.targets.length} 台`}</ItemTitle>
-                      <ItemDescription>{item.reason}</ItemDescription>
-                    </ItemContent>
-                    <ItemActions>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setTab("chat");
-                          void openThread(item.threadId);
-                        }}
-                      >
-                        去做决定
-                      </Button>
-                    </ItemActions>
-                  </Item>
-                ))}
-              </ItemGroup>
-            </CardContent>
-          </Card>
-        )}
+            {elsewhere.length > 0 && (
+              <Card className={WARNING_CARD_CLASS}>
+                <CardContent className="flex flex-col gap-2 py-2 text-sm">
+                  <p className="font-medium">
+                    {`还有 ${elsewhere.length} 个操作在别的对话里等你批准`}
+                  </p>
+                  <ItemGroup className="gap-2">
+                    {elsewhere.slice(0, 3).map((item) => (
+                      <Item key={item.requestId} size="xs" variant="outline">
+                        <ItemContent>
+                          <ItemTitle>{`${toolActionLabel(item.toolName)} · ${item.targets.length} 台`}</ItemTitle>
+                          <ItemDescription>{item.reason}</ItemDescription>
+                        </ItemContent>
+                        <ItemActions>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setTab("chat");
+                              void openThread(item.threadId);
+                            }}
+                          >
+                            去做决定
+                          </Button>
+                        </ItemActions>
+                      </Item>
+                    ))}
+                  </ItemGroup>
+                </CardContent>
+              </Card>
+            )}
 
-        {needProfile && (
-          <Alert>
-            <AlertDescription>
-              还没有可用的模型接入点:先到 设置 → AI → 模型配置
-              添加并填好密钥,再回来新建对话。
-            </AlertDescription>
-            <AlertAction>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => router.push("/settings/ai/models")}
-              >
-                去添加
-              </Button>
-            </AlertAction>
-          </Alert>
+            {needProfile && (
+              <Alert>
+                <AlertDescription>
+                  还没有可用的模型接入点:先到 设置 → AI → 模型配置
+                  添加并填好密钥,再回来新建对话。
+                </AlertDescription>
+                <AlertAction>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => router.push("/settings/ai/models")}
+                  >
+                    去添加
+                  </Button>
+                </AlertAction>
+              </Alert>
+            )}
+          </div>
         )}
 
         {tab === "audit" ? (
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3">
             <AuditList threadId={activeThreadId} />
           </div>
         ) : activeThreadId ? (
           <AgentThread threadId={activeThreadId} />
         ) : (
-          <Empty className="pt-6">
+          <Empty className="px-6">
             <EmptyHeader>
               <EmptyTitle>
                 {loading ? "正在加载…" : "选一个对话继续,或新建一个"}
@@ -285,6 +291,7 @@ export function AgentPanel() {
               <EmptyContent>
                 <Button
                   size="sm"
+                  className="rounded-full px-4"
                   disabled={creating || loading}
                   onClick={() => void create()}
                 >

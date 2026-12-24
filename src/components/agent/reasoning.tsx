@@ -9,11 +9,13 @@
 "use client";
 
 import { useState } from "react";
+import { Sparkles } from "lucide-react";
 import {
   Trace,
   TraceCollapsible,
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
+  TraceIcon,
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace";
@@ -26,15 +28,20 @@ export function Reasoning({ text, thinking }: { text: string; thinking: boolean 
   const [open, setOpen] = useState(false);
   if (!text) return null;
   return (
-    <Trace>
+    <Trace className="gap-0">
       <TraceCollapsible open={open} onOpenChange={setOpen}>
-        <TraceCollapsibleTrigger>
-          <TraceLine status={thinking ? "running" : undefined} className="text-[13px] text-dock-muted">
+        <TraceCollapsibleTrigger className="-mx-1.5 rounded-lg px-1.5 py-1 hover:bg-dock-surface/70">
+          <TraceLine status={thinking ? "running" : undefined} className="gap-1.5 text-[12.5px] text-dock-muted">
+            <TraceIcon className="text-dock-faint [&_svg:not([class*='size-'])]:size-3.5">
+              <Sparkles />
+            </TraceIcon>
             <TraceTitle>思考过程</TraceTitle>
           </TraceLine>
         </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent keepMounted>
-          <p className="text-[13px] leading-relaxed whitespace-pre-wrap">{text}</p>
+        <TraceCollapsibleContent keepMounted className="mt-1 ml-2 border-border/70 pl-3.5">
+          <p className="text-[12.5px] leading-relaxed whitespace-pre-wrap text-dock-muted">
+            {text}
+          </p>
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>

@@ -102,15 +102,14 @@ export function ThreadComposer({
         void submit();
       }}
     >
-      {/* 浅灰圆角输入区(无描边):聚焦时由 InputGroup 的 focus 边框 + 光环接管。
-          `@container` 是底行窄宽降级的查询上下文(见文件头注释)。 */}
-      <InputGroup className="@container rounded-[22px] border-transparent bg-dock-surface shadow-none dark:bg-dock-surface">
+      {/* Antigravity 风格悬浮圆角输入坞:柔和描边与聚焦光环,`@container` 兜底窄宽底行。 */}
+      <InputGroup className="@container rounded-2xl border border-border/80 bg-dock-surface shadow-xs transition-shadow focus-within:border-ring/60 focus-within:ring-2 focus-within:ring-ring/20 dark:bg-dock-surface">
         <InputGroupTextarea
           aria-label="向 Agent 提问"
           rows={2}
           placeholder="输入消息…"
           title="Enter 发送,Shift+Enter 换行"
-          className="px-3 pt-3 pb-1 text-sm"
+          className="px-3.5 pt-3 pb-1.5 text-[13.5px] leading-relaxed"
           value={prompt}
           disabled={busy}
           onChange={(event) => setPrompt(event.target.value)}
@@ -121,7 +120,7 @@ export function ThreadComposer({
             }
           }}
         />
-        <InputGroupAddon align="block-end" className="px-2 pb-2">
+        <InputGroupAddon align="block-end" className="gap-1 px-2 pb-2 pt-0.5">
           <ModeSelector threadId={threadId} approvalMode={approvalMode} disabled={busy} />
           <WorkspacePicker threadId={threadId} workspaceId={workspaceId} disabled={busy} />
           <div className="ml-auto flex min-w-0 shrink items-center gap-1">

@@ -10,6 +10,19 @@
 "use client";
 
 import { useState } from "react";
+import {
+  BookmarkPlus,
+  FilePenLine,
+  FileText,
+  FolderOpen,
+  Globe,
+  Plug,
+  Server,
+  Shield,
+  Terminal,
+  Trash2,
+  Wrench,
+} from "lucide-react";
 import type { AgentToolPart } from "@/types";
 import { chainStepView, type TraceStatus } from "@/lib/agent-chain";
 import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
@@ -19,9 +32,48 @@ import {
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
   TraceDescription,
+  TraceIcon,
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace";
+
+/** 按工具名返回语义图标,让时间线在窄侧栏里一眼可扫读。 */
+function toolIcon(toolName: string) {
+  switch (toolName) {
+    case "exec":
+    case "local_exec":
+      return <Terminal />;
+    case "read_file":
+    case "local_read_file":
+    case "tail_log":
+      return <FileText />;
+    case "write_file":
+    case "local_write_file":
+    case "rename_path":
+    case "local_rename_path":
+      return <FilePenLine />;
+    case "list_dir":
+    case "local_list_dir":
+      return <FolderOpen />;
+    case "remove_path":
+    case "local_remove_path":
+      return <Trash2 />;
+    case "set_permissions":
+      return <Shield />;
+    case "list_connections":
+    case "connection_detail":
+    case "server_info":
+      return <Server />;
+    case "ensure_session":
+      return <Plug />;
+    case "web_search":
+      return <Globe />;
+    case "remember":
+      return <BookmarkPlus />;
+    default:
+      return <Wrench />;
+  }
+}
 
 /**
  * 渲染时间线上的一次工具调用。
@@ -39,8 +91,11 @@ export function ToolStep({ step, active }: { step: AgentToolPart; active: boolea
       ? "error"
       : undefined;
   const line = (
-    <TraceLine status={status} className="text-[13px] text-dock-muted">
-      <TraceTitle className="shrink-0">{view.title}</TraceTitle>
+    <TraceLine status={status} className="gap-1.5 text-[12.5px] text-dock-muted">
+      <TraceIcon className="text-dock-faint [&_svg:not([class*='size-'])]:size-3.5">
+        {toolIcon(step.toolName)}
+      </TraceIcon>
+      <TraceTitle className="shrink-0 font-medium text-foreground/85">{view.title}</TraceTitle>
       {view.preview && (
         <TraceDescription className="min-w-0 truncate font-mono text-[11px] text-dock-faint">
           {view.preview}
@@ -48,15 +103,23 @@ export function ToolStep({ step, active }: { step: AgentToolPart; active: boolea
       )}
     </TraceLine>
   );
-  if (!view.expandable) return <Trace>{line}</Trace>;
+  if (!view.expandable) {
+    return (
+      <Trace className="gap-0">
+        <div className="-mx-1.5 px-1.5 py-1">{line}</div>
+      </Trace>
+    );
+  }
   return (
-    <Trace>
+    <Trace className="gap-0">
       <TraceCollapsible open={open} onOpenChange={setOpen}>
-        <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
-        <TraceCollapsibleContent keepMounted>
+        <TraceCollapsibleTrigger className="-mx-1.5 rounded-lg px-1.5 py-1 hover:bg-dock-surface/70">
+          {line}
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent keepMounted className="mt-1 ml-2 border-border/70 pl-3.5">
           <div className="flex flex-col gap-2">
             {view.targets.map((target) => (
-              <TraceLine key={target.key} status={target.status}>
+              <TraceLine key={target.key} status={target.status} className="text-xs">
                 <TraceTitle>{target.title}</TraceTitle>
                 <TraceDescription>{target.description}</TraceDescription>
               </TraceLine>
@@ -64,9 +127,9 @@ export function ToolStep({ step, active }: { step: AgentToolPart; active: boolea
             {view.preview && (
               <CodeBlock
                 size="sm"
-                className="border-transparent bg-dock-surface dark:bg-dock-surface"
+                className="rounded-lg border-border/60 bg-dock-surface dark:bg-dock-surface"
               >
-                <CodeBlockContent wrap className="max-h-40 px-3 py-2.5">
+                <CodeBlockContent wrap className="max-h-40 px-3 py-2 text-[11.5px]">
                   {view.preview}
                 </CodeBlockContent>
               </CodeBlock>

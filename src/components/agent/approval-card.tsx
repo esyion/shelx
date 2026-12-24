@@ -11,6 +11,7 @@
 "use client";
 
 import { useState } from "react";
+import { ShieldAlert } from "lucide-react";
 import type { ApprovalDecision, ApprovalDto } from "@/types";
 import {
   APPROVAL_DECISION_DISPLAY,
@@ -80,31 +81,36 @@ export function ApprovalCard({ approval }: { approval: ApprovalDto }) {
     (left, right) => Number(left === "denied") - Number(right === "denied"),
   );
   return (
-    <Card className="gap-0 rounded-[18px] py-0 shadow-xs">
-      <CardContent className="flex flex-col gap-3 p-4 text-sm">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-xs text-dock-faint">需要批准</span>
-          <span className="text-[15px] font-semibold tracking-tight">
-            {toolActionLabel(approval.toolName)}
+    <Card className="gap-0 rounded-2xl border-border/80 bg-card py-0 shadow-xs">
+      <CardContent className="flex flex-col gap-3 p-3.5 text-sm">
+        <div className="flex items-center gap-2">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-dock-surface text-dock-muted">
+            <ShieldAlert className="size-4" aria-hidden />
           </span>
+          <div className="flex min-w-0 flex-col">
+            <span className="text-[11px] leading-tight text-dock-faint">需要批准</span>
+            <span className="truncate text-[14px] font-semibold tracking-tight">
+              {toolActionLabel(approval.toolName)}
+            </span>
+          </div>
         </div>
         {args && (
           <CodeBlock
             size="sm"
-            className="border-transparent bg-dock-surface dark:bg-dock-surface"
+            className="rounded-lg border-border/60 bg-dock-surface dark:bg-dock-surface"
           >
-            <CodeBlockContent wrap className="max-h-40 px-3 py-2.5">
+            <CodeBlockContent wrap className="max-h-40 px-3 py-2 text-xs">
               {args}
             </CodeBlockContent>
           </CodeBlock>
         )}
-        <ItemGroup className="gap-2">
+        <ItemGroup className="gap-1.5">
           {approval.targets.map((target) => {
             const decision = choices[target.connId] ?? fallback;
             return (
-              <Item key={target.connId} variant="outline" size="sm" className="rounded-xl">
+              <Item key={target.connId} variant="outline" size="sm" className="rounded-xl border-border/70">
                 <ItemContent>
-                  <ItemTitle>{target.connName}</ItemTitle>
+                  <ItemTitle className="text-[13px]">{target.connName}</ItemTitle>
                 </ItemContent>
                 <ItemActions>
                   <ToggleGroup
@@ -130,8 +136,8 @@ export function ApprovalCard({ approval }: { approval: ApprovalDto }) {
             );
           })}
         </ItemGroup>
-        <div className="flex items-center gap-2">
-          <p className="min-w-0 flex-1 text-xs leading-snug text-dock-faint">
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <p className="min-w-0 flex-1 text-[11px] leading-snug text-dock-faint">
             批准后已发出的命令无法撤回;取消只能阻止尚未开始的主机。
           </p>
           {approval.targets.length > 1 && (

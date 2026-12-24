@@ -12,9 +12,10 @@
 "use client";
 
 import { useMemo } from "react";
-import { ChevronDown } from "lucide-react";
-import type { TargetDto, ThreadSnapshotDto } from "@/types";
+import { ChevronDown, Link2, Server } from "lucide-react";
+import type { SessionInfo, TargetDto, ThreadSnapshotDto } from "@/types";
 import { RUN_STATE_DISPLAY, TONE_BADGE, TONE_CLASS } from "@/lib/agent-events";
+import { findConnectionName } from "@/lib/connection-tree";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,8 +35,33 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Separator } from "@/components/ui/separator";
 import { useAgentStore } from "@/stores/agent";
+import { useConnectionsStore } from "@/stores/connections";
 import { useSessionsStore } from "@/stores/sessions";
+import { useTabsStore } from "@/stores/tabs";
+
+/**
+ * 解析在线会话的人类可读展示名与次要地址信息(禁止裸 sessionId 进界面,AGENTS.md §4.1.1)。
+ * 优先级:后端目标清单连接名 → 连接树名称 → 已开标签标题(兼容快速连接)→ 主机名 → "临时会话"。
+ */
+function resolveSessionDisplay(
+  session: SessionInfo,
+  targets: TargetDto[],
+  tree: ReturnType<typeof useConnectionsStore.getState>["tree"],
+  tabs: ReturnType<typeof useTabsStore.getState>["tabs"],
+): { label: string; detail: string | null } {
+  const target = session.connId
+    ? targets.find((item) => item.connId === session.connId)
+    : undefined;
+  const connName = target?.connName ?? findConnectionName(tree, session.connId);
+  const tabTitle = tabs.find((tab) => tab.sessionId === session.sessionId)?.title;
+  const hostname = session.serverInfo?.hostname || null;
+  const label = connName || tabTitle || hostname || (session.temporary ? "临时会话" : "已连接会话");
+  const candidateDetail = target?.host || hostname;
+  const detail = candidateDetail && candidateDetail !== label ? candidateDetail : null;
+  return { label, detail };
+}
 
 /**
  * 渲染对话抬头。
@@ -58,6 +84,8 @@ export function ThreadHeader({
 }) {
   const patchThread = useAgentStore((state) => state.patchThread);
   const sessions = useSessionsStore((state) => state.byId);
+  const tree = useConnectionsStore((state) => state.tree);
+  const tabs = useTabsStore((state) => state.tabs);
 
   const running = snapshot?.running ?? [];
   const busy = running.length > 0;
@@ -72,9 +100,12 @@ export function ThreadHeader({
   const activeSession = onlineSessions.find(
     (session) => session.sessionId === snapshot?.thread.boundSessionId,
   );
+  const activeDisplay = activeSession
+    ? resolveSessionDisplay(activeSession, targets, tree, tabs)
+    : null;
 
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs">
+    <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1 border-b border-border/50 px-2.5 py-1 text-xs">
       {scopeError ? (
         <Badge variant="outline" title={scopeError}>
           {`服务器列表读取失败：${scopeError}`}
@@ -86,11 +117,12 @@ export function ThreadHeader({
               <Button
                 variant="ghost"
                 size="xs"
-                className="rounded-full bg-dock-surface px-2.5 text-dock-muted hover:bg-dock-surface-strong hover:text-foreground"
+                className="rounded-md px-2 text-dock-muted hover:bg-dock-surface hover:text-foreground"
                 title="它能操作哪些服务器"
               />
             }
           >
+            <Server data-icon="inline-start" />
             {`可操作 ${targets.length} 台`}
             <ChevronDown data-icon="inline-end" />
           </PopoverTrigger>
@@ -124,11 +156,7 @@ export function ThreadHeader({
         </Popover>
       )}
 
-      {state && stateBadge && (
-        <Badge variant={stateBadge.variant} className={stateBadge.className}>
-          {state.label}
-        </Badge>
-      )}
+      <Separator orientation="vertical" className="mx-0.5 h-3.5" />
 
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -136,33 +164,63 @@ export function ThreadHeader({
             <Button
               variant="ghost"
               size="xs"
-              className="rounded-full bg-dock-surface px-2.5 text-dock-muted hover:bg-dock-surface-strong hover:text-foreground"
+              className="rounded-md px-2 text-dock-muted hover:bg-dock-surface hover:text-foreground"
               disabled={busy}
             />
           }
         >
-          {activeSession
-            ? `已绑定：${activeSession.serverInfo?.hostname ?? "当前会话"}`
-            : "不绑定会话"}
+          <Link2 data-icon="inline-start" />
+          <span className="max-w-40 truncate">
+            {activeDisplay ? `已绑定：${activeDisplay.label}` : "不绑定会话"}
+          </span>
           <ChevronDown data-icon="inline-end" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-56">
           <DropdownMenuGroup>
-            {/* <DropdownMenuLabel>把哪台已连上的机器带进上下文</DropdownMenuLabel> */}
             <DropdownMenuRadioGroup
               value={snapshot?.thread.boundSessionId ?? ""}
               onValueChange={(value) => void patchThread(threadId, { boundSessionId: value || null })}
             >
-              <DropdownMenuRadioItem value="">不绑定会话</DropdownMenuRadioItem>
-              {onlineSessions.map((session) => (
-                <DropdownMenuRadioItem key={session.sessionId} value={session.sessionId}>
-                  {session.serverInfo?.hostname ?? session.sessionId.slice(0, 8)}
-                </DropdownMenuRadioItem>
-              ))}
+              <DropdownMenuRadioItem value="" closeOnClick>
+                不绑定会话
+              </DropdownMenuRadioItem>
+              {onlineSessions.map((session) => {
+                const { label, detail } = resolveSessionDisplay(
+                  session,
+                  targets,
+                  tree,
+                  tabs,
+                );
+                return (
+                  <DropdownMenuRadioItem
+                    key={session.sessionId}
+                    value={session.sessionId}
+                    closeOnClick
+                  >
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate">{label}</span>
+                      {detail && (
+                        <span className="truncate text-xs text-muted-foreground">
+                          {detail}
+                        </span>
+                      )}
+                    </span>
+                  </DropdownMenuRadioItem>
+                );
+              })}
             </DropdownMenuRadioGroup>
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {state && stateBadge && (
+        <Badge
+          variant={stateBadge.variant}
+          className={cn("ml-auto", stateBadge.className)}
+        >
+          {state.label}
+        </Badge>
+      )}
     </div>
   );
 }

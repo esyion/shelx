@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Folder, FolderOpen, FolderX, Plus, Trash2 } from "lucide-react";
 import { pickDirectory } from "@/app/api";
 import { confirmDialog } from "@/components/app-dialogs";
+import { cn } from "@/lib/utils";
 import { InputGroupButton } from "@/components/ui/input-group";
 import {
   Item,
@@ -109,13 +110,23 @@ export function WorkspacePicker({
             type="button"
             size="sm"
             disabled={disabled}
-            className="rounded-full px-2 text-dock-muted hover:text-foreground"
+            className={cn(
+              "rounded-full px-2 text-dock-muted hover:text-foreground",
+              current && "bg-dock-surface-strong text-foreground",
+            )}
             title={current ? `本机工作区:${current.name}` : "选择本机工作区"}
           />
         }
         aria-label={current ? `本机工作区:${current.name}` : "选择本机工作区"}
       >
-        <Plus data-icon="inline-start" />
+        {current ? (
+          <>
+            <Folder data-icon="inline-start" />
+            <span className="max-w-20 truncate text-xs">{current.name}</span>
+          </>
+        ) : (
+          <Plus data-icon="inline-start" />
+        )}
       </PopoverTrigger>
       <PopoverContent side="top" align="start" className="w-72">
         <PopoverHeader>

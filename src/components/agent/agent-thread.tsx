@@ -15,7 +15,7 @@
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
-import { ArrowDown, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Sparkles } from "lucide-react";
 import type { RunDto, TargetDto } from "@/types";
 import { foldEvents } from "@/lib/agent-events";
 import { chainSegments, type AgentSegment } from "@/lib/agent-chain";
@@ -31,6 +31,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Marker, MarkerContent } from "@/components/ui/marker";
 import { Message, MessageContent } from "@/components/ui/message";
 import {
   MessageScroller,
@@ -176,7 +177,7 @@ export function AgentThread({ threadId }: { threadId: string }) {
   const suggestions = buildSuggestions(exemplarName);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col">
       <ThreadHeader
         threadId={threadId}
         snapshot={snapshot}
@@ -188,21 +189,25 @@ export function AgentThread({ threadId }: { threadId: string }) {
         <MessageScrollerProvider
           autoScroll
           defaultScrollPosition="end"
-          scrollMargin={12}
+          scrollMargin={16}
         >
           <MessageScroller>
-            <MessageScrollerViewport aria-label="对话记录">
-              <MessageScrollerContent className="gap-3">
+            <MessageScrollerViewport aria-label="对话记录" className="px-3.5 py-3">
+              <MessageScrollerContent className="gap-4">
                 {!snapshot && (
                   <MessageScrollerItem>
-                    <Skeleton className="h-24 w-full" />
+                    <div className="flex flex-col gap-3">
+                      <Skeleton className="h-14 w-full rounded-xl" />
+                      <Skeleton className="h-4 w-2/3" />
+                      <Skeleton className="h-20 w-full rounded-xl" />
+                    </div>
                   </MessageScrollerItem>
                 )}
                 {snapshot && turns.length === 0 && !hasAnswer && (
                   <MessageScrollerItem>
-                    <Empty className="border">
+                    <Empty className="py-10">
                       <EmptyHeader>
-                        <EmptyMedia variant="icon">
+                        <EmptyMedia variant="icon" className="rounded-xl bg-dock-surface">
                           <Sparkles />
                         </EmptyMedia>
                         <EmptyTitle>问点什么?</EmptyTitle>
@@ -212,17 +217,21 @@ export function AgentThread({ threadId }: { threadId: string }) {
                             : undefined}
                         </EmptyDescription>
                       </EmptyHeader>
-                      <EmptyContent className="items-stretch gap-2">
+                      <EmptyContent className="w-full max-w-full items-stretch gap-2 pt-2">
                         {suggestions.map((text) => (
                           <Button
                             key={text}
                             variant="outline"
                             size="sm"
-                            className="justify-start whitespace-normal"
+                            className="group h-auto justify-between gap-2 rounded-xl border-border/60 bg-dock-surface/40 px-3 py-2.5 text-left text-[13px] font-normal whitespace-normal text-foreground/90 hover:border-border hover:bg-dock-surface"
                             disabled={busy}
                             onClick={() => void send(text)}
                           >
-                            {text}
+                            <span className="min-w-0 flex-1">{text}</span>
+                            <ArrowUpRight
+                              data-icon="inline-end"
+                              className="shrink-0 text-dock-faint transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
+                            />
                           </Button>
                         ))}
                       </EmptyContent>
@@ -239,10 +248,15 @@ export function AgentThread({ threadId }: { threadId: string }) {
                         messageId={`${turn.run.runId}:user`}
                         scrollAnchor
                       >
-                        <Message align="end">
-                          <MessageContent>
-                            <Bubble align="end" variant="muted">
-                              <BubbleContent>
+                        <Message align="start">
+                          <MessageContent className="w-full">
+                            {/* Antigravity 风格:全宽浅灰圆角提问块,保持阅读流左对齐。 */}
+                            <Bubble
+                              align="start"
+                              variant="muted"
+                              className="w-full max-w-full"
+                            >
+                              <BubbleContent className="w-full rounded-xl border border-border/70 bg-dock-surface px-3.5 py-2.5 text-[13.5px] leading-relaxed text-foreground">
                                 <p className="whitespace-pre-wrap">
                                   {turn.run.prompt}
                                 </p>
@@ -258,7 +272,7 @@ export function AgentThread({ threadId }: { threadId: string }) {
                           messageId={`${turn.run.runId}:agent`}
                         >
                           <Message align="start">
-                            <MessageContent>
+                            <MessageContent className="w-full gap-1.5">
                               {turn.segments.map((segment, index) => {
                                 if (segment.kind === "reasoning") {
                                   if (!showReasoning) return null;
@@ -299,12 +313,10 @@ export function AgentThread({ threadId }: { threadId: string }) {
                         <MessageScrollerItem
                           messageId={`${turn.run.runId}:failed`}
                         >
-                          <Alert variant="destructive">
+                          <Alert variant="destructive" className="rounded-xl">
                             <AlertDescription>
                               <ServiceErrorText text={turn.run.error} />
                             </AlertDescription>
-                            {/* 提示条右侧只留得下一枚短键:键上的字长了会盖住说明的第一行,
-                                完整说法放进可访问名称与悬浮提示。 */}
                             <AlertAction>
                               <Button
                                 size="sm"
@@ -324,7 +336,7 @@ export function AgentThread({ threadId }: { threadId: string }) {
                         <MessageScrollerItem
                           messageId={`${turn.run.runId}:paused`}
                         >
-                          <Alert>
+                          <Alert className="rounded-xl border-border/70 bg-dock-surface/60">
                             <AlertDescription>
                               {turn.run.error ??
                                 "已连续执行多轮还没收尾,已暂停;可以继续接着跑。"}
@@ -332,6 +344,7 @@ export function AgentThread({ threadId }: { threadId: string }) {
                             <AlertAction>
                               <Button
                                 size="sm"
+                                className="rounded-full"
                                 disabled={busy}
                                 onClick={() => void resume(turn.run.runId)}
                               >
@@ -345,9 +358,11 @@ export function AgentThread({ threadId }: { threadId: string }) {
                         <MessageScrollerItem
                           messageId={`${turn.run.runId}:cancelled`}
                         >
-                          <p className="text-xs text-muted-foreground">
-                            这一轮已停止;已发出的命令不会自动撤回。
-                          </p>
+                          <Marker variant="separator">
+                            <MarkerContent>
+                              这一轮已停止;已发出的命令不会自动撤回
+                            </MarkerContent>
+                          </Marker>
                         </MessageScrollerItem>
                       )}
                     </Fragment>
@@ -368,33 +383,35 @@ export function AgentThread({ threadId }: { threadId: string }) {
         </MessageScrollerProvider>
       </div>
 
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-          <AlertAction>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void openThread(threadId)}
-            >
-              重试
-            </Button>
-          </AlertAction>
-        </Alert>
-      )}
+      <div className="flex shrink-0 flex-col gap-2 px-3 pb-3 pt-1.5">
+        {error && (
+          <Alert variant="destructive" className="rounded-xl">
+            <AlertDescription>{error}</AlertDescription>
+            <AlertAction>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void openThread(threadId)}
+              >
+                重试
+              </Button>
+            </AlertAction>
+          </Alert>
+        )}
 
-      <ThreadComposer
-        threadId={threadId}
-        busy={busy}
-        runningId={running[0] ?? null}
-        profileId={snapshot?.thread.profileId ?? ""}
-        model={snapshot?.thread.model ?? ""}
-        approvalMode={snapshot?.thread.approvalMode ?? "manual"}
-        workspaceId={snapshot?.thread.workspaceId ?? null}
-        used={usedTokens}
-        contextWindow={contextWindow}
-        usage={stream?.usage}
-      />
+        <ThreadComposer
+          threadId={threadId}
+          busy={busy}
+          runningId={running[0] ?? null}
+          profileId={snapshot?.thread.profileId ?? ""}
+          model={snapshot?.thread.model ?? ""}
+          approvalMode={snapshot?.thread.approvalMode ?? "manual"}
+          workspaceId={snapshot?.thread.workspaceId ?? null}
+          used={usedTokens}
+          contextWindow={contextWindow}
+          usage={stream?.usage}
+        />
+      </div>
     </div>
   );
 }

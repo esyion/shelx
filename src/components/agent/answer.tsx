@@ -33,7 +33,7 @@ const components = {
 export function AgentAnswer({ text, streaming }: { text: string; streaming: boolean }) {
   if (!text.trim()) return null;
   return (
-    <div className="text-[15px] leading-[1.65] tracking-[-0.005em]">
+    <div className="pt-1 text-[13.5px] leading-[1.68] text-foreground">
       <Streamdown
         mode={streaming ? "streaming" : "static"}
         plugins={{ code, cjk }}

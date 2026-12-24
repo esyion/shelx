@@ -218,7 +218,7 @@ export function ThreadSelector({
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 min-w-0 flex-1 justify-start gap-1 px-1.5 text-[15px] font-semibold tracking-tight hover:bg-dock-surface"
+            className="h-8 min-w-0 flex-1 justify-start gap-1 rounded-lg px-2 text-[13.5px] font-semibold tracking-tight hover:bg-dock-surface"
             title={active ? label : undefined}
           />
         }

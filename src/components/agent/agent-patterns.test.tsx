@@ -939,4 +939,48 @@ describe("对话抬头(台数合并成一枚键)", () => {
     );
     expect(screen.getByText(/服务器列表读取失败：连接树为空/)).toBeTruthy();
   });
+
+  it("绑定会话下拉与触发键展示连接名和主机,不暴露裸 sessionId", async () => {
+    cleanup();
+    useSessionsStore.setState({
+      byId: {
+        "0c6d8d02-aaaa-bbbb": {
+          sessionId: "0c6d8d02-aaaa-bbbb",
+          connId: "k1",
+          temporary: false,
+          status: "online",
+          serverInfo: null,
+        },
+        "0f1c9b85-cccc-dddd": {
+          sessionId: "0f1c9b85-cccc-dddd",
+          connId: null,
+          temporary: true,
+          status: "online",
+          serverInfo: null,
+        },
+      },
+    });
+    const bound = {
+      thread: { id: "t1", boundSessionId: "0c6d8d02-aaaa-bbbb" },
+      running: [],
+      runs: [],
+    } as unknown as ThreadSnapshotDto;
+    render(
+      <ThreadHeader
+        threadId="t1"
+        snapshot={bound}
+        targets={targets}
+        scopeError={null}
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: /已绑定：web-01/ });
+    expect(trigger.textContent).not.toContain("当前会话");
+    expect(trigger.textContent).not.toContain("0c6d8d02");
+
+    fireEvent.click(trigger);
+    expect(await screen.findByText("10.0.0.1")).toBeTruthy();
+    expect(screen.getByText("临时会话")).toBeTruthy();
+    expect(screen.queryByText("0c6d8d02")).toBeNull();
+    expect(screen.queryByText("0f1c9b85")).toBeNull();
+  });
 });
